@@ -1,0 +1,187 @@
+// Database tests: applies every migration + the seed to an in-process Postgres
+// (PGlite) with minimal stubs for Supabase's `auth` and `storage` schemas, then
+// checks RLS isolation, computed views, RPCs and constraints.
+//
+//   npm run test:db
+//
+// The stubs mimic Supabase closely enough for policy/constraint logic; they are
+// not a substitute for running the migrations on a real project.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const U1 = "11111111-1111-1111-1111-111111111111";
+const U2 = "22222222-2222-2222-2222-222222222222";
+
+const db = new PGlite();
+
+await db.exec(`
+  create role anon nologin; create role authenticated nologin;
+  create schema auth; create schema storage;
+  grant usage on schema public, auth, storage to anon, authenticated;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now());
+  create function auth.uid() returns uuid language sql stable
+    as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  grant execute on function auth.uid() to anon, authenticated;
+  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+  alter table storage.objects enable row level security;
+  create function storage.foldername(name text) returns text[] language sql immutable
+    as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+  grant select, insert, update, delete on storage.objects to authenticated;
+`);
+
+for (const file of readdirSync(join(root, "migrations")).sort()) {
+  await db.exec(readFileSync(join(root, "migrations", file), "utf8"));
+}
+await db.exec(`insert into auth.users (id, email, created_at) values
+  ('${U1}', 'you@example.com', now() - interval '1 day'),
+  ('${U2}', 'other@example.com', now());`);
+const seed = readFileSync(join(root, "seed.sql"), "utf8");
+await db.exec(seed);
+await db.exec(seed); // second run must be a no-op
+
+/** Runs a query as an authenticated user (or anon when user is null). */
+async function as(user, sql, params) {
+  if (user) await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${user}', false);`);
+  else await db.exec(`set role anon; select set_config('request.jwt.claim.sub', '', false);`);
+  try {
+    return await db.query(sql, params);
+  } finally {
+    await db.exec("reset role;");
+  }
+}
+const one = async (user, sql, params) => (await as(user, sql, params)).rows[0];
+const num = (v) => Number(v);
+
+test("seed is idempotent and scoped to one user", async () => {
+  const r = await one(U1, "select count(*)::int as n from accounts where name like '%[SAMPLE]%'");
+  assert.equal(r.n, 6);
+  const other = await one(U2, "select count(*)::int as n from accounts");
+  assert.equal(other.n, 1, "U2 only has its bootstrap Cash wallet");
+});
+
+test("signup bootstrap creates PHP base currency, Cash wallet and categories", async () => {
+  const cur = await as(U2, "select code, fx_rate_to_php from config_currencies order by code");
+  assert.deepEqual(cur.rows.map((r) => r.code), ["EUR", "JPY", "PHP", "SGD", "USD"]);
+  assert.equal(num(cur.rows.find((r) => r.code === "PHP").fx_rate_to_php), 1);
+  const cats = await one(U2, "select count(*)::int as n from categories");
+  assert.ok(cats.n >= 15);
+});
+
+test("account balances include transfers, card payments and FX", async () => {
+  const rows = (await as(U1, "select name, balance, balance_php, utilization_pct from account_balances")).rows;
+  const by = Object.fromEntries(rows.map((r) => [r.name, r]));
+  assert.equal(num(by["Wise USD [SAMPLE]"].balance), 445); // 650 - 25 - 180 USD
+  assert.equal(num(by["Wise USD [SAMPLE]"].balance_php), 26032.5);
+  assert.equal(num(by["BDO Credit Card [SAMPLE]"].balance), -12869);
+  assert.equal(num(by["BDO Credit Card [SAMPLE]"].utilization_pct), 16.1);
+});
+
+test("budget status: actual from Paid expenses, thresholds at 80% / 100%", async () => {
+  const rows = (
+    await as(U1, "select category_name, subcategory_name, actual_spent, status from budget_status where month = date_trunc('month', current_date)::date")
+  ).rows;
+  const groceries = rows.find((r) => r.subcategory_name === "Groceries");
+  assert.equal(num(groceries.actual_spent), 5250);
+  assert.equal(groceries.status, "Near Limit");
+  const transpo = rows.find((r) => r.category_name === "Transportation");
+  assert.equal(transpo.status, "On Track");
+});
+
+test("savings goals: auto-complete and monthly set-aside", async () => {
+  const laptop = await one(U1, "select status, required_monthly from savings_goal_progress where name = 'New Laptop'");
+  assert.equal(laptop.status, "Completed");
+  const trip = await one(U1, "select remaining_amount, months_left, required_monthly from savings_goal_progress where name = 'Japan Trip'");
+  assert.equal(num(trip.required_monthly), Math.round((num(trip.remaining_amount) / trip.months_left) * 100) / 100);
+});
+
+test("investments: allocation sums to 100%", async () => {
+  const r = await one(U1, "select round(sum(allocation_pct)) as total from investment_holdings");
+  assert.equal(num(r.total), 100);
+});
+
+test("mark_recurring_paid logs a linked transaction and counts down installments", async () => {
+  const item = await one(U1, "select id, installments_remaining from recurring_items where name like 'iPhone%'");
+  const tx = await one(U1, "select public.mark_recurring_paid($1, null, null, true) as id", [item.id]);
+  assert.ok(tx.id);
+  const after = await one(U1, "select installments_remaining, status from recurring_items where id = $1", [item.id]);
+  assert.equal(after.installments_remaining, item.installments_remaining - 1);
+  const linked = await one(U1, "select recurring_item_id, status from transactions where id = $1", [tx.id]);
+  assert.equal(linked.recurring_item_id, item.id);
+  assert.equal(linked.status, "Paid");
+});
+
+test("postpone_recurring sets status and date", async () => {
+  await as(U1, "select public.postpone_recurring(id, current_date + 30) from recurring_items where name = 'Netflix'");
+  const r = await one(U1, "select status from recurring_items where name = 'Netflix'");
+  assert.equal(r.status, "Postponed");
+});
+
+test("log_debt_repayment settles debts and rejects over-payment", async () => {
+  const debt = await one(U1, "select id, remaining_balance from debts_receivables where counterparty = 'SSS Salary Loan'");
+  const acct = await one(U1, "select id from accounts where name like 'UnionBank%'");
+  await as(U1, "select public.log_debt_repayment($1, $2, $3)", [debt.id, num(debt.remaining_balance), acct.id]);
+  const after = await one(U1, "select status, remaining_balance from debts_receivables where id = $1", [debt.id]);
+  assert.equal(after.status, "Settled");
+  await assert.rejects(as(U1, "select public.log_debt_repayment($1, 1, null)", [debt.id]), /exceeds remaining/);
+});
+
+test("RLS: users cannot read or write each other's rows", async () => {
+  const u1acct = (await one(U1, "select id from accounts limit 1")).id;
+  assert.equal((await one(U2, "select count(*)::int as n from transactions")).n, 0);
+  assert.equal((await as(U2, "update accounts set name = 'x' where id = $1", [u1acct])).affectedRows, 0);
+  assert.equal((await as(U2, "delete from accounts where id = $1", [u1acct])).affectedRows, 0);
+  await assert.rejects(
+    as(U2, `insert into transactions (user_id, tx_type, account_id, amount) values ('${U1}', 'Expense', $1, 10)`, [u1acct]),
+    /row-level security/,
+  );
+  // Composite FKs stop pointing at someone else's account even with your own user_id.
+  await assert.rejects(as(U2, "insert into transactions (tx_type, account_id, amount) values ('Expense', $1, 10)", [u1acct]), /foreign key/);
+});
+
+test("RLS: anon has no access", async () => {
+  await assert.rejects(as(null, "select * from transactions"), /permission denied/);
+  await assert.rejects(as(null, "select * from account_balances"), /permission denied/);
+});
+
+test("privileged helpers are not callable by clients", async () => {
+  await assert.rejects(as(U2, `select public.bootstrap_user('${U1}')`), /permission denied/);
+});
+
+test("constraints: PHP locked at 1.00, transfers need a destination, subcategory must match", async () => {
+  await as(U1, "update config_currencies set fx_rate_to_php = 2 where code = 'PHP'");
+  assert.equal(num((await one(U1, "select fx_rate_to_php from config_currencies where code = 'PHP'")).fx_rate_to_php), 1);
+  assert.equal((await as(U1, "delete from config_currencies where code = 'PHP'")).affectedRows, 0);
+
+  const acct = (await one(U1, "select id from accounts limit 1")).id;
+  await assert.rejects(as(U1, "insert into transactions (tx_type, account_id, amount) values ('Transfer', $1, 10)", [acct]), /transfer_needs_destination/);
+
+  const food = (await one(U1, "select id from categories where name = 'Food & Dining'")).id;
+  const healthSub = (await one(U1, "select s.id from subcategories s join categories c on c.id = s.category_id where c.name = 'Health' limit 1")).id;
+  await assert.rejects(
+    as(U1, "insert into transactions (tx_type, account_id, amount, category_id, subcategory_id) values ('Expense', $1, 10, $2, $3)", [acct, food, healthSub]),
+    /does not belong/,
+  );
+});
+
+test("storage: receipts only inside the user's own folder", async () => {
+  await assert.rejects(as(U1, `insert into storage.objects (bucket_id, name) values ('receipts', '${U2}/r.png')`), /row-level security/);
+  await as(U1, `insert into storage.objects (bucket_id, name) values ('receipts', '${U1}/r.png')`);
+  const acct = (await one(U1, "select id from accounts limit 1")).id;
+  await assert.rejects(
+    as(U1, `insert into transactions (tx_type, account_id, amount, receipt_url) values ('Expense', $1, 10, '${U2}/x.png')`, [acct]),
+    /receipt_path_is_owned/,
+  );
+});
+
+test("deleting the auth user cascades to all owned rows", async () => {
+  await db.exec(`delete from auth.users where id = '${U1}'`);
+  const r = await db.query(`select (select count(*) from transactions where user_id = '${U1}')::int as t,
+                                   (select count(*) from accounts where user_id = '${U1}')::int as a`);
+  assert.deepEqual(r.rows[0], { t: 0, a: 0 });
+});
