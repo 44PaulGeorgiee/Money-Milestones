@@ -3,13 +3,11 @@
 import { type AuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { siteUrl } from "../env";
+import { safeRedirectPath } from "../safe-path";
 import { createClient } from "../supabase/server";
 import { type ActionResult, fail, FieldError, ok, run, str } from "./helpers";
 
-function safeNext(value: string | null): string {
-  // Only allow same-site relative paths.
-  return value && value.startsWith("/") && !value.startsWith("//") ? value : "/";
-}
+const safeNext = (value: string | null) => safeRedirectPath(value);
 
 /** Turns Supabase Auth errors into messages a user can act on. */
 function authMessage(error: AuthError): string {
