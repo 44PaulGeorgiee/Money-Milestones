@@ -17,6 +17,17 @@ export async function updateSession(request: NextRequest) {
     return response; // Pages show a setup message instead.
   }
 
+  // If /auth/callback is not in Supabase's Redirect URLs, email links fall back
+  // to the Site URL (`/?code=…`). Forward them so the code is still exchanged.
+  const code = request.nextUrl.searchParams.get("code");
+  if (code && !request.nextUrl.pathname.startsWith("/auth/") && !request.nextUrl.pathname.startsWith("/api/")) {
+    const callback = request.nextUrl.clone();
+    callback.pathname = "/auth/callback";
+    callback.search = "";
+    callback.searchParams.set("code", code);
+    return NextResponse.redirect(callback);
+  }
+
   const { url, anonKey } = supabaseEnv();
   const supabase = createServerClient<Database>(url, anonKey, {
     cookies: {

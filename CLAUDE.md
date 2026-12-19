@@ -23,6 +23,12 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
   cookies (every Supabase call), `searchParams`, `usePathname`, or `new Date()` during render **must sit under
   `<Suspense>`**. Pattern used by every page: a sync default export renders the header + `<Suspense>` around an
   async `*Content` component that does the data work. Missing boundaries fail `next build`.
+- `createClient()` in `lib/supabase/server.ts` calls `await io()` (from `next/cache`) before supabase-js runs: auth-js
+  reads `Date.now()`, which otherwise fails runtime prerenders triggered by link prefetches. Keep it.
+- `ActionForm` dispatches submits manually (no React 19 auto-reset), so input survives a validation error.
+  Use `resetOnSuccess` to clear after a save; `SubmitButton` reads pending state from `ActionForm`'s context.
+- `lib/env.ts` normalizes `NEXT_PUBLIC_SUPABASE_URL` (strips `/rest/v1` etc.) and treats `.env.example`
+  placeholders as unset, so `/` and `/login` show the setup notice instead of failing.
 - Middleware is called **Proxy** now: `src/proxy.ts` → `src/lib/supabase/proxy.ts` refreshes the session and
   redirects signed-out users to `/login`. It is an optimistic check only; real auth is `requireUser()` + RLS.
 - Page files may only export Next's allowed names (default, `metadata`, …). Shared constants go in `src/lib/`.

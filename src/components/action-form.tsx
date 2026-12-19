@@ -1,7 +1,17 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useActionState, useEffect, useRef, useTransition, type ReactNode } from "react";
+import {
+  createContext,
+  startTransition,
+  use,
+  useActionState,
+  useEffect,
+  useRef,
+  useTransition,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useFormStatus } from "react-dom";
 import type { ActionResult } from "@/lib/actions/helpers";
 import { useDialog } from "./dialog";
@@ -10,9 +20,17 @@ import { Button, cx } from "./ui";
 
 type FormAction = (prev: ActionResult | null, fd: FormData) => Promise<ActionResult>;
 
+/** Pending state of the enclosing ActionForm (useFormStatus can't see manual dispatches). */
+const PendingContext = createContext(false);
+
 /**
  * Form bound to a Server Action. Shows inline errors, toasts success, and
  * closes the surrounding <Dialog> when the save succeeds.
+ *
+ * Submits are dispatched manually so React 19 doesn't auto-reset the form:
+ * after a validation error (e.g. a wrong password) the user's input stays put.
+ * Pass `resetOnSuccess` to clear the fields after a successful save. The
+ * `action` prop is kept so the form still works before hydration.
  */
 export function ActionForm({
   action,
@@ -29,7 +47,7 @@ export function ActionForm({
   resetOnSuccess?: boolean;
   keepOpen?: boolean;
 }) {
-  const [state, formAction] = useActionState(action, null);
+  const [state, formAction, pending] = useActionState(action, null);
   const dialog = useDialog();
   const { notify } = useToast();
   const formRef = useRef<HTMLFormElement>(null);
@@ -46,15 +64,24 @@ export function ActionForm({
     }
   }, [state, notify, dialog, onSuccess, resetOnSuccess, keepOpen]);
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const fd = new FormData(event.currentTarget, submitter);
+    startTransition(() => formAction(fd));
+  }
+
   return (
-    <form ref={formRef} action={formAction} className={cx("space-y-3", className)}>
-      {children}
-      {state && !state.ok ? (
-        <p role="alert" className="rounded-lg bg-critical-soft px-3 py-2 text-sm text-critical">
-          {state.error}
-        </p>
-      ) : null}
-    </form>
+    <PendingContext value={pending}>
+      <form ref={formRef} action={formAction} onSubmit={handleSubmit} className={cx("space-y-3", className)}>
+        {children}
+        {state && !state.ok ? (
+          <p role="alert" className="rounded-lg bg-critical-soft px-3 py-2 text-sm text-critical">
+            {state.error}
+          </p>
+        ) : null}
+      </form>
+    </PendingContext>
   );
 }
 
@@ -69,7 +96,8 @@ export function SubmitButton({
   className?: string;
   size?: "sm" | "md";
 }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = status.pending || use(PendingContext);
   return (
     <Button type="submit" variant={variant} size={size} disabled={pending} className={className}>
       {pending ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}

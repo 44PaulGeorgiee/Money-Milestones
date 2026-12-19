@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { SetupNotice } from "@/components/setup-notice";
+import { isSupabaseConfigured } from "@/lib/env";
 import { LoginForms } from "./login-forms";
 import type { PagePropsWithSearch, SearchParams } from "@/lib/page-props";
 
@@ -18,6 +20,8 @@ async function LoginContent({ searchParams }: { searchParams: SearchParams }) {
 }
 
 export default function LoginPage(props: PagePropsWithSearch) {
+  if (!isSupabaseConfigured()) return <SetupNotice />;
+
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">

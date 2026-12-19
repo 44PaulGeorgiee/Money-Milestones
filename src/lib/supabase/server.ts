@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import type { Database } from "@/lib/database.types";
 import { supabaseEnv } from "@/lib/env";
@@ -11,6 +12,11 @@ import { supabaseEnv } from "@/lib/env";
  */
 export async function createClient() {
   const cookieStore = await cookies();
+  // supabase-js reads Date.now() while loading the session. With Cache Components
+  // that read fails runtime prerenders (link prefetches carry cookies, so
+  // cookies() alone doesn't suspend). io() suspends there and is a no-op on real
+  // requests, Server Actions and Route Handlers.
+  await io();
   const { url, anonKey } = supabaseEnv();
 
   return createServerClient<Database>(url, anonKey, {

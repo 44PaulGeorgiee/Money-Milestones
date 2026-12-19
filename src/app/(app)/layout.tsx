@@ -2,6 +2,7 @@ import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { ActiveBottomNav, ActiveSidebarLinks, BottomNav, SidebarLinks } from "@/components/nav";
+import { SetupNotice } from "@/components/setup-notice";
 import { ThemeToggle } from "@/components/theme";
 import { Skeleton } from "@/components/ui";
 import { signOut } from "@/lib/actions/settings";
@@ -38,26 +39,6 @@ async function UserMenu() {
         </button>
       </form>
     </div>
-  );
-}
-
-function SetupNotice() {
-  return (
-    <main className="mx-auto max-w-xl p-6">
-      <h1 className="text-xl font-semibold">Connect Supabase to get started</h1>
-      <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-muted">
-        <li>
-          Copy <code>.env.example</code> to <code>.env.local</code>.
-        </li>
-        <li>
-          Fill in <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> from your
-          Supabase project&apos;s API settings.
-        </li>
-        <li>
-          Run the SQL files in <code>supabase/migrations/</code> in order, then restart <code>npm run dev</code>.
-        </li>
-      </ol>
-    </main>
   );
 }
 
