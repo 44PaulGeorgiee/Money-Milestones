@@ -1,0 +1,260 @@
+import { ArrowRight, Download, Inbox, Search } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { ReceiptLink, RowActions, TransactionsWorkspace } from "@/components/transactions/workspace";
+import {
+  Badge,
+  buttonClass,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  PageSkeleton,
+  Select,
+  StatusPill,
+} from "@/components/ui";
+import { TX_STATUSES, TX_TYPES, txSign } from "@/lib/constants";
+import { getRefData, getToday, requireUser } from "@/lib/data";
+import type { Transaction } from "@/lib/database.types";
+import { formatDate } from "@/lib/dates";
+import { formatMoney, formatPHP } from "@/lib/format";
+import type { PagePropsWithSearch, SearchParams } from "@/lib/page-props";
+import { applyTxFilters, filtersToQuery, parseTxFilters } from "@/lib/tx-filters";
+import { toTxRef } from "@/lib/tx-ref";
+
+export const metadata: Metadata = { title: "Transactions" };
+
+const PAGE_SIZE = 50;
+
+export default function TransactionsPage(props: PagePropsWithSearch) {
+  return (
+    <>
+      <PageHeader title="Transactions" description="Log, search and export every peso in and out." />
+      <Suspense fallback={<PageSkeleton cards={2} />}>
+        <TransactionsContent searchParams={props.searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function TransactionsContent({ searchParams }: { searchParams: SearchParams }) {
+  const filters = parseTxFilters(await searchParams);
+  const { supabase, userId } = await requireUser();
+  const [ref, today] = await Promise.all([getRefData(), getToday()]);
+
+  const from = (filters.page - 1) * PAGE_SIZE;
+  const [list, totals] = await Promise.all([
+    applyTxFilters(supabase.from("transactions").select("*", { count: "exact" }), filters)
+      .order("tx_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1),
+    applyTxFilters(supabase.from("transactions").select("tx_type, status, amount_php"), filters).limit(10000),
+  ]);
+  if (list.error) throw new Error(list.error.message);
+
+  const rows = list.data ?? [];
+  const total = list.count ?? rows.length;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const paid = (totals.data ?? []).filter((t) => t.status === "Paid");
+  const inflow = paid.filter((t) => t.tx_type === "Income").reduce((s, t) => s + Number(t.amount_php), 0);
+  const outflow = paid.filter((t) => t.tx_type === "Expense").reduce((s, t) => s + Number(t.amount_php), 0);
+
+  const accountName = new Map(ref.accounts.map((a) => [a.id, a.name]));
+  const category = new Map(ref.categories.map((c) => [c.id, c]));
+  const subcategory = new Map(ref.subcategories.map((s) => [s.id, s.name]));
+
+  const groups = new Map<string, Transaction[]>();
+  for (const tx of rows) {
+    const g = groups.get(tx.tx_date) ?? [];
+    g.push(tx);
+    groups.set(tx.tx_date, g);
+  }
+  const hasFilters = Boolean(
+    filters.q || filters.type || filters.status || filters.account || filters.category || filters.from || filters.to,
+  );
+  const exportQuery = filtersToQuery({ ...filters, page: 1 });
+  const sep = exportQuery ? "&" : "?";
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="order-2 min-w-0 space-y-4 xl:order-1">
+        <Card>
+          <form method="get" className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="search">
+            <Field label="Search" htmlFor="q" className="col-span-2">
+              <div className="relative">
+                <Search aria-hidden className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted" />
+                <Input id="q" name="q" defaultValue={filters.q} placeholder="Description or notes" className="pl-9" />
+              </div>
+            </Field>
+            <Field label="Type" htmlFor="type">
+              <Select id="type" name="type" defaultValue={filters.type ?? ""}>
+                <option value="">All types</option>
+                {TX_TYPES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Status" htmlFor="status">
+              <Select id="status" name="status" defaultValue={filters.status ?? ""}>
+                <option value="">Any status</option>
+                {TX_STATUSES.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Account" htmlFor="account">
+              <Select id="account" name="account" defaultValue={filters.account ?? ""}>
+                <option value="">All accounts</option>
+                {ref.accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Category" htmlFor="category">
+              <Select id="category" name="category" defaultValue={filters.category ?? ""}>
+                <option value="">All categories</option>
+                <option value="none">Uncategorized</option>
+                {ref.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.kind})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="From" htmlFor="from">
+              <Input id="from" name="from" type="date" defaultValue={filters.from} />
+            </Field>
+            <Field label="To" htmlFor="to">
+              <Input id="to" name="to" type="date" defaultValue={filters.to} />
+            </Field>
+            <div className="col-span-2 flex flex-wrap items-center gap-2 pt-1 sm:col-span-4">
+              <button type="submit" className={buttonClass("primary", "sm")}>
+                Apply filters
+              </button>
+              {hasFilters ? (
+                <Link href="/transactions" className={buttonClass("ghost", "sm")}>
+                  Clear
+                </Link>
+              ) : null}
+              <span className="ml-auto flex gap-1">
+                <a href={`/api/export${exportQuery}${sep}dataset=transactions&format=csv`} className={buttonClass("secondary", "sm")}>
+                  <Download aria-hidden className="size-3.5" /> CSV
+                </a>
+                <a href={`/api/export${exportQuery}${sep}dataset=transactions&format=json`} className={buttonClass("secondary", "sm")}>
+                  <Download aria-hidden className="size-3.5" /> JSON
+                </a>
+              </span>
+            </div>
+          </form>
+        </Card>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm">
+          <span className="text-muted">
+            {total.toLocaleString("en-PH")} transaction{total === 1 ? "" : "s"}
+          </span>
+          <span>
+            Income <strong className="tabular text-good">{formatPHP(inflow)}</strong>
+          </span>
+          <span>
+            Expenses <strong className="tabular">{formatPHP(outflow)}</strong>
+          </span>
+          <span className="text-xs text-muted">(Paid only)</span>
+        </div>
+
+        {rows.length === 0 ? (
+          <EmptyState icon={Inbox} title={hasFilters ? "No matching transactions" : "No transactions yet"}>
+            {hasFilters ? "Try clearing some filters." : 'Try typing "Grab 320 GCash" in Talk to Tarsi to log your first one.'}
+          </EmptyState>
+        ) : (
+          <div className="space-y-4">
+            {[...groups.entries()].map(([date, txs]) => (
+              <section key={date} aria-label={formatDate(date)}>
+                <h3 className="mb-1.5 px-1 text-xs font-semibold text-muted">
+                  {date === today ? "Today" : formatDate(date)}
+                </h3>
+                <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+                  {txs.map((tx) => {
+                    const cat = tx.category_id ? category.get(tx.category_id) : undefined;
+                    const sub = tx.subcategory_id ? subcategory.get(tx.subcategory_id) : undefined;
+                    const sign = tx.tx_type === "Transfer" ? 0 : txSign(tx.tx_type);
+                    return (
+                      <li key={tx.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:flex-nowrap">
+                        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-base">
+                          {cat?.icon ?? (tx.tx_type === "Transfer" ? "↔" : tx.tx_type === "Income" ? "💰" : "•")}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="flex items-center gap-1.5 truncate text-sm font-medium">
+                            <span className="truncate">{tx.description || cat?.name || tx.tx_type}</span>
+                            {tx.receipt_url ? <ReceiptLink path={tx.receipt_url} /> : null}
+                          </p>
+                          <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
+                            {tx.tx_type !== "Expense" && tx.tx_type !== "Income" ? <Badge>{tx.tx_type}</Badge> : null}
+                            <span>{tx.account_id ? accountName.get(tx.account_id) : "No account"}</span>
+                            {tx.to_account_id ? (
+                              <>
+                                <ArrowRight aria-label="to" className="size-3" />
+                                <span>{accountName.get(tx.to_account_id)}</span>
+                              </>
+                            ) : null}
+                            {cat ? <span>· {sub ? `${cat.name} › ${sub}` : cat.name}</span> : null}
+                          </p>
+                        </div>
+                        <div className="ml-auto flex items-center gap-2">
+                          {tx.status !== "Paid" ? (
+                            <StatusPill tone={tx.status === "Pending" ? "warning" : "neutral"}>{tx.status}</StatusPill>
+                          ) : null}
+                          <div className="text-right">
+                            <p className={`tabular text-sm font-semibold ${sign > 0 ? "text-good" : ""}`}>
+                              {sign > 0 ? "+" : sign < 0 ? "−" : ""}
+                              {formatMoney(tx.amount, tx.currency_code)}
+                            </p>
+                            {tx.currency_code !== "PHP" ? (
+                              <p className="tabular text-[11px] text-muted">{formatPHP(tx.amount_php)}</p>
+                            ) : null}
+                          </div>
+                          <RowActions tx={tx} accountName={tx.account_id ? accountName.get(tx.account_id) : undefined} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {pages > 1 ? (
+          <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
+            {filters.page > 1 ? (
+              <Link href={`/transactions${filtersToQuery(filters, { page: filters.page - 1 })}`} className={buttonClass("secondary", "sm")}>
+                Newer
+              </Link>
+            ) : (
+              <span />
+            )}
+            <span className="text-muted">
+              Page {filters.page} of {pages}
+            </span>
+            {filters.page < pages ? (
+              <Link href={`/transactions${filtersToQuery(filters, { page: filters.page + 1 })}`} className={buttonClass("secondary", "sm")}>
+                Older
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        ) : null}
+      </div>
+
+      <div className="order-1 xl:order-2">
+        <div className="xl:sticky xl:top-20">
+          <TransactionsWorkspace data={toTxRef(ref, today, userId)} />
+        </div>
+      </div>
+    </div>
+  );
+}
