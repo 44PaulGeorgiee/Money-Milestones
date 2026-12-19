@@ -2,6 +2,7 @@
 
 import { ACCOUNT_TYPES } from "../constants";
 import { requireUser } from "../data";
+import { formatMoney } from "../format";
 import type { AccountType } from "../database.types";
 import {
   type ActionResult,
@@ -52,6 +53,22 @@ export async function saveAccount(_prev: ActionResult | null, fd: FormData): Pro
 export async function setAccountArchived(id: string, archived: boolean): Promise<ActionResult> {
   return run(async () => {
     const { supabase } = await requireUser();
+    if (archived) {
+      // Archived accounts are left out of net worth and wallet totals, so only
+      // allow archiving once nothing is left in (or owed on) the account.
+      const { data: bal, error: balError } = await supabase
+        .from("account_balances")
+        .select("balance, currency_code")
+        .eq("id", id)
+        .maybeSingle();
+      if (balError) return fail(dbError(balError));
+      if (!bal) return fail("Account not found");
+      if (Number(bal.balance) !== 0) {
+        return fail(
+          `This account still has a balance of ${formatMoney(Number(bal.balance), bal.currency_code)}. Transfer it out or settle it to zero before archiving, so your net worth stays correct.`,
+        );
+      }
+    }
     const { error } = await supabase.from("accounts").update({ is_archived: archived }).eq("id", id);
     if (error) return fail(dbError(error));
     refreshApp();

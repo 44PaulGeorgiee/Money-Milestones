@@ -64,8 +64,17 @@ export function ActionForm({
     }
   }, [state, notify, dialog, onSuccess, resetOnSuccess, keepOpen]);
 
+  // Blocks a second submit while one is in flight (double-click / Enter twice),
+  // which would otherwise queue a duplicate transaction or payment.
+  const inFlight = useRef(false);
+  useEffect(() => {
+    if (!pending) inFlight.current = false;
+  }, [pending, state]);
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const fd = new FormData(event.currentTarget, submitter);
     startTransition(() => formAction(fd));

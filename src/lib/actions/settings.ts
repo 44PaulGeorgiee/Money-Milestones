@@ -193,14 +193,16 @@ export async function deleteMyAccount(_prev: ActionResult | null, fd: FormData):
   const result = await run(async () => {
     if (str(fd, "confirm") !== "DELETE") throw new FieldError("Type DELETE to confirm");
     const { supabase, userId } = await requireUser();
-    const { data: files } = await supabase.storage.from("receipts").list(userId, { limit: 1000 });
-    if (files?.length) await supabase.storage.from("receipts").remove(files.map((f) => `${userId}/${f.name}`));
+    // Check the server can delete the account BEFORE removing anything, so a
+    // missing secret key never leaves an account without its receipts.
     let admin;
     try {
       admin = createAdminClient();
     } catch {
-      return fail("Account deletion is not configured on this server (missing service role key).");
+      return fail("Account deletion is not configured on this server (SUPABASE_SECRET_KEY is missing). Nothing was deleted.");
     }
+    const { data: files } = await supabase.storage.from("receipts").list(userId, { limit: 1000 });
+    if (files?.length) await supabase.storage.from("receipts").remove(files.map((f) => `${userId}/${f.name}`));
     const { error } = await admin.auth.admin.deleteUser(userId);
     if (error) return fail(error.message);
     await supabase.auth.signOut();
