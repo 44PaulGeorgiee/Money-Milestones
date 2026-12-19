@@ -1,0 +1,124 @@
+# CLAUDE.md — Tarsi Budget Tracker
+
+Peso-first (₱ PHP) personal finance tracker modelled on the 9-tab "Tarsi Budget Tracker Replica" workbook.
+Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS, Storage), deployed on Vercel.
+
+@AGENTS.md
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server on http://localhost:3000 (needs `.env.local`) |
+| `npm run lint` | ESLint (next/core-web-vitals + TypeScript) |
+| `npm run typecheck` | `tsc --noEmit` (no generated types needed) |
+| `npm test` | Unit tests: parser + calculator (`node --test`, Node ≥ 22.18) |
+| `npm run test:db` | Applies all migrations + seed to in-process Postgres (PGlite) and tests RLS, views, RPCs |
+| `npm run build` | Production build (works without env vars; pages then show a setup notice) |
+| `npm run check` | All of the above, in CI order |
+
+## Next.js 16 rules that matter here
+
+- **Cache Components is on** (`cacheComponents: true`, `partialPrefetching: true`). Anything that reads
+  cookies (every Supabase call), `searchParams`, `usePathname`, or `new Date()` during render **must sit under
+  `<Suspense>`**. Pattern used by every page: a sync default export renders the header + `<Suspense>` around an
+  async `*Content` component that does the data work. Missing boundaries fail `next build`.
+- Middleware is called **Proxy** now: `src/proxy.ts` → `src/lib/supabase/proxy.ts` refreshes the session and
+  redirects signed-out users to `/login`. It is an optimistic check only; real auth is `requireUser()` + RLS.
+- Page files may only export Next's allowed names (default, `metadata`, …). Shared constants go in `src/lib/`.
+- Don't use the generated `PageProps`/`LayoutProps` globals; use `PagePropsWithSearch` from `src/lib/page-props.ts`
+  so a clean `tsc --noEmit` passes without `next typegen`.
+- Bundled docs: `node_modules/next/dist/docs/` (read before using unfamiliar APIs).
+
+## Routes
+
+| Route | File | Purpose |
+| --- | --- | --- |
+| `/` | `src/app/(app)/page.tsx` | Dashboard: 8 KPIs, Budget vs Actual chart, category summary, upcoming, recent |
+| `/transactions` | `src/app/(app)/transactions/page.tsx` | Quick-add (Talk to Tarsi parser, calculator, paste helper, receipts), filters, search, pagination, CSV/JSON export |
+| `/wallets` | `src/app/(app)/wallets/page.tsx` | Accounts by type, PHP rollups, card utilization + due badges |
+| `/budgets` | `src/app/(app)/budgets/page.tsx` | Monthly limits (`?month=YYYY-MM`), progress + status pills, copy last month |
+| `/cashflow` | `src/app/(app)/cashflow/page.tsx` | Recurring bills/subscriptions/installments/income, Mark Paid, Postpone |
+| `/goals` | `src/app/(app)/goals/page.tsx` | Savings goals, monthly set-aside, contribute, archive (`?show=archived`) |
+| `/debts` | `src/app/(app)/debts/page.tsx` | Debts owed + receivables (utang), partial repayments |
+| `/investments` | `src/app/(app)/investments/page.tsx` | US stocks & crypto, USD→PHP valuation, allocation % |
+| `/settings` | `src/app/(app)/settings/page.tsx` | Profile/timezone, FX rates, categories, backups, reset/delete account |
+| `/login` | `src/app/login/` | Password sign-in, sign-up, magic link |
+| `/auth/callback` | `src/app/auth/callback/route.ts` | PKCE code exchange for email links |
+| `/api/export` | `src/app/api/export/route.ts` | `?dataset=<table|all>&format=<csv|json>` (+ transaction filters) |
+
+## Code map
+
+- `src/lib/data.ts` — Data Access Layer: `requireUser()` (verifies JWT via `getClaims`, redirects), `getProfile()`,
+  `getRefData()` (accounts/categories/subcategories/currencies), `getToday()` (user timezone). All `React.cache`d.
+- `src/lib/actions/*.ts` — Server Actions (`"use server"`), one file per feature. Form actions have the signature
+  `(prev: ActionResult | null, fd: FormData) => Promise<ActionResult>`; button actions take ids and are passed to
+  `<ActionButton action={fn.bind(null, id)} />`. Validate with the readers in `actions/helpers.ts`
+  (`str`, `num` (accepts calculator expressions), `uuid`, `date`, `oneOf`), wrap bodies in `run()`, finish with
+  `refreshApp()` (`revalidatePath("/", "layout")`).
+- `src/components/action-form.tsx` — `ActionForm` (inline errors, toast, auto-closes the enclosing `Dialog`),
+  `SubmitButton`, `ActionButton`. `src/components/dialog.tsx` — native `<dialog>` modal with trigger.
+- `src/lib/parser.ts` — offline "Talk to Tarsi" rule-based parser. No imports, unit-tested in `parser.test.ts`.
+- `src/lib/calc.ts` — safe arithmetic evaluator (no `eval`). `src/lib/finance.ts` — KPI + summary math.
+- `src/lib/dates.ts` — ISO-date helpers with UTC math; "today" comes from the profile timezone (default Asia/Manila).
+- `src/lib/database.types.ts` — hand-written DB types in `supabase gen types` shape. **Update it with every migration.**
+- Supabase clients: `lib/supabase/server.ts` (per request), `client.ts` (browser singleton), `admin.ts`
+  (service role, server-only, used only by "Delete my account").
+
+## Database (`supabase/migrations/`)
+
+Run in filename order. PHP is the base currency; every money column is `numeric`; `amount_php` and investment
+valuations are **generated columns**.
+
+| Table | Key points |
+| --- | --- |
+| `profiles` | 1:1 with `auth.users`; `display_name`, `timezone` |
+| `config_currencies` | Per-user FX table, PK `(user_id, code)`. PHP row locked at 1.00 (trigger) and undeletable (RLS). Seeded: PHP, USD, SGD, EUR, JPY |
+| `accounts` | `account_type` Cash/Bank/E-Wallet/Credit Card/Investment/Other; card fields `credit_limit`, `statement_day`, `due_day`, `billed_amount`; `opening_balance`; archive via `is_archived` |
+| `categories`, `subcategories` | Parent/child, `kind` expense/income |
+| `transactions` | 8 `tx_type`s, `status` Paid/Planned/Pending, `fx_rate_used`, generated `amount_php`, `receipt_url` (Storage path), optional links `recurring_item_id`, `debt_id`, `investment_id` |
+| `budgets` | Monthly (first-of-month `month`) limit per category, optional subcategory; unique per scope |
+| `recurring_items` | Bill/Subscription/Installment/Income, `frequency`, `next_due_date`, `installments_total/remaining`, status Upcoming/Paid/Postponed |
+| `savings_goals` | target, saved, target date, status Active/Archived/Completed (auto-complete trigger) |
+| `debts_receivables` | `direction` Debt Owed/Receivable; generated `remaining_balance` and `status` Open/Settled |
+| `investments` | ticker, `asset_type` US Stock/Crypto, USD prices, `fx_rate_usd_to_php`, generated PHP valuation + gain/loss |
+
+**Views** (all `security_invoker`, so RLS applies): `account_balances` (balance in account currency + PHP,
+utilization), `budget_status` (actual = Paid Expense `amount_php` in month; Near Limit ≥ 80 %, Over Budget > 100 %),
+`savings_goal_progress` (`required_monthly` = remaining ÷ months left incl. current month), `investment_holdings`
+(gain %, allocation %).
+
+**RPCs** (`security invoker`): `mark_recurring_paid`, `postpone_recurring`, `log_debt_repayment`,
+`contribute_to_goal`, `ensure_my_profile`. `bootstrap_user` is `security definer` and **not** callable by clients;
+the `on_auth_user_created` trigger runs it on signup.
+
+**Balance sign convention** (keep `txSign()` in `lib/constants.ts` in sync with the view): Income, Repayment,
+Investment Sell add to `account_id`; everything else subtracts. Transfer and Debt Payment also add to
+`to_account_id`. Only `status = 'Paid'` affects balances. Credit cards carry negative balances when owed.
+
+### RLS rules
+
+- RLS enabled on every table. `authenticated` may select/insert/update/delete only rows where
+  `user_id = auth.uid()` (`profiles`: `id = auth.uid()`, no delete). `anon` has no grants at all.
+- `user_id` defaults to `auth.uid()`; RLS `with check` still enforces it.
+- Child rows reference parents through composite `(id, user_id)` foreign keys, so a user can't attach a
+  transaction to another user's account/category even with a forged id.
+- Storage bucket `receipts` is private; objects must live under `<user_id>/…`; a check constraint keeps
+  `transactions.receipt_url` inside the owner's folder. Viewing uses 60-second signed URLs.
+
+### Adding a migration
+
+1. New file `supabase/migrations/<yyyymmddhhmmss>_<name>.sql` (never edit applied migrations in production).
+2. Add RLS + grants for any new table; use `security_invoker` on views.
+3. Update `src/lib/database.types.ts`, then extend `supabase/tests/db.test.mjs` and run `npm run test:db`.
+
+## Conventions
+
+- Money: display with `formatMoney`/`formatPHP` (`₱1,234.56`); never float-sum in SQL-facing code without
+  `round2`. Always show PHP equivalents for foreign-currency amounts.
+- Status is never color-only: use `StatusPill` (icon + label). Chart colors use the CSS vars `--series-1/2`
+  (validated light/dark steps) — see `src/app/globals.css`.
+- Mobile-first: bottom nav < `lg`, sidebar ≥ `lg`. Theme via `next-themes` (`.dark` class).
+- Secrets: only `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` reach the browser.
+  `SUPABASE_SERVICE_ROLE_KEY` and `FX_API_KEY` are server-only. Never commit `.env*` (except `.env.example`).
+- Branches: `feat/*`, `fix/*`, `chore/*`; run `npm run check` before opening a PR.
