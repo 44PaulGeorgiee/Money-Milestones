@@ -50,6 +50,8 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
 | `/goals` | `src/app/(app)/goals/page.tsx` | Savings goals, monthly set-aside, contribute, archive (`?show=archived`) |
 | `/debts` | `src/app/(app)/debts/page.tsx` | Debts owed + receivables (utang), partial repayments |
 | `/investments` | `src/app/(app)/investments/page.tsx` | US stocks & crypto, USD→PHP valuation, allocation % |
+| `/tools` | `src/app/(app)/tools/page.tsx` | Tools hub; list lives in `src/lib/tools.ts` |
+| `/tools/income-splitter` | `src/app/(app)/tools/income-splitter/page.tsx` | Split an income by % into needs/wants/savings (client-only, nothing saved; math in `lib/income-split.ts`) |
 | `/settings` | `src/app/(app)/settings/page.tsx` | Profile/timezone, FX rates, categories, backups, reset/delete account |
 | `/login` | `src/app/login/` | Password sign-in, sign-up, magic link |
 | `/auth/callback` | `src/app/auth/callback/route.ts` | PKCE code exchange for email links |

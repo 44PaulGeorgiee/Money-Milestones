@@ -11,6 +11,7 @@ import {
   Plus,
   Settings,
   Target,
+  Wrench,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/goals", label: "Goals", icon: Target },
   { href: "/debts", label: "Debts & Utang", icon: HandCoins },
   { href: "/investments", label: "Investments", icon: LineChart },
+  { href: "/tools", label: "Tools", icon: Wrench },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
