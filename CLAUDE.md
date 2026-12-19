@@ -119,6 +119,7 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
 - Status is never color-only: use `StatusPill` (icon + label). Chart colors use the CSS vars `--series-1/2`
   (validated light/dark steps) — see `src/app/globals.css`.
 - Mobile-first: bottom nav < `lg`, sidebar ≥ `lg`. Theme via `next-themes` (`.dark` class).
-- Secrets: only `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` reach the browser.
-  `SUPABASE_SERVICE_ROLE_KEY` and `FX_API_KEY` are server-only. Never commit `.env*` (except `.env.example`).
+- Secrets: only `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`; legacy
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY` still accepted) reach the browser. `SUPABASE_SECRET_KEY` (or legacy
+  `SUPABASE_SERVICE_ROLE_KEY`) and `FX_API_KEY` are server-only; all env reads go through `src/lib/env.ts`. Never commit `.env*` (except `.env.example`).
 - Branches: `feat/*`, `fix/*`, `chore/*`; run `npm run check` before opening a PR.

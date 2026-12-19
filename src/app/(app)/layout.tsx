@@ -50,7 +50,7 @@ function SetupNotice() {
           Copy <code>.env.example</code> to <code>.env.local</code>.
         </li>
         <li>
-          Fill in <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> from your
+          Fill in <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> from your
           Supabase project&apos;s API settings.
         </li>
         <li>

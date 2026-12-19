@@ -31,7 +31,7 @@ Storage) · Vercel · GitHub Actions.
 
 ```bash
 npm install
-cp .env.example .env.local     # fill in your Supabase URL + anon key
+cp .env.example .env.local     # fill in your Supabase URL + publishable key
 npm run dev                    # http://localhost:3000
 ```
 
@@ -50,15 +50,16 @@ database tests and a production build.
    Check that it appears under Storage.
 6. **Sample data (optional):** sign up once in the app, set `v_email` in `supabase/seed.sql` to that email, then
    run it in the SQL Editor. All sample rows are tagged `[SAMPLE]`.
-7. **Project Settings → API:** copy the URL, the anon key and the service role key into your env vars.
+7. **Project Settings → API Keys:** copy the project URL, the **publishable** key (`sb_publishable_…`) and a
+   **secret** key (`sb_secret_…`, or the legacy service_role key) into your env vars.
 
 ## Deploying to Vercel
 
 1. Push the repository to GitHub and import it in Vercel. The framework preset is Next.js.
 2. Add these environment variables for Production and Preview:
    - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`; legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works)
+   - `SUPABASE_SECRET_KEY` (server-only; legacy `SUPABASE_SERVICE_ROLE_KEY` also works)
    - `NEXT_PUBLIC_SITE_URL`
    - `FX_API_KEY` (optional)
 3. Deploy, then add the production `/auth/callback` URL to Supabase's Redirect URLs.
