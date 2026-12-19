@@ -62,6 +62,7 @@ database tests and a production build.
    - `SUPABASE_SECRET_KEY` (server-only; legacy `SUPABASE_SERVICE_ROLE_KEY` also works)
    - `NEXT_PUBLIC_SITE_URL`
    - `FX_API_KEY` (optional)
+   - `COINGECKO_API_KEY` (optional, server-only: live crypto prices)
 3. Deploy, then add the production `/auth/callback` URL to Supabase's Redirect URLs.
 
 ## Project layout

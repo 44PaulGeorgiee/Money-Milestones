@@ -1,6 +1,8 @@
 "use server";
 
+import { CryptoPriceError, fetchCryptoPricesUsd } from "../coingecko";
 import { ASSET_TYPES } from "../constants";
+import { isPriceStale } from "../crypto-prices";
 import { requireUser } from "../data";
 import type { AssetType } from "../database.types";
 import { todayISO } from "../dates";
@@ -34,15 +36,26 @@ export async function saveInvestment(_prev: ActionResult | null, fd: FormData): 
     if (!fx) throw new FieldError("Set a USD rate in Settings → Currencies or enter one here");
     const quantity = num(fd, "quantity", { required: true, min: 0, label: "Quantity" })!;
     const avg = num(fd, "avg_buy_price_usd", { required: true, min: 0, label: "Average buy price" })!;
+    const assetType = oneOf<AssetType>(fd, "asset_type", ASSET_TYPES);
+
+    // Crypto with no price typed in: use the live CoinGecko price when available.
+    let currentPrice = num(fd, "current_price_usd", { min: 0, label: "Current price" });
+    if (currentPrice === null && assetType === "Crypto") {
+      try {
+        currentPrice = (await fetchCryptoPricesUsd([ticker])).prices[ticker] ?? null;
+      } catch {
+        currentPrice = null; // offline / no key: fall back to the buy price below
+      }
+    }
 
     const row = {
       ticker,
       name: str(fd, "name", { max: 100 }),
-      asset_type: oneOf<AssetType>(fd, "asset_type", ASSET_TYPES),
+      asset_type: assetType,
       account_id: uuid(fd, "account_id"),
       quantity,
       avg_buy_price_usd: avg,
-      current_price_usd: num(fd, "current_price_usd", { min: 0, label: "Current price" }) ?? avg,
+      current_price_usd: currentPrice ?? avg,
       fx_rate_usd_to_php: fx,
       notes: str(fd, "notes", { max: 1000 }),
       price_updated_at: new Date().toISOString(),
@@ -96,6 +109,50 @@ export async function updatePrice(_prev: ActionResult | null, fd: FormData): Pro
     if (error) return fail(dbError(error));
     refreshApp();
     return ok("Price updated");
+  });
+}
+
+/**
+ * Re-prices the user's Crypto holdings from CoinGecko. With `onlyIfStale`
+ * (automatic refresh on page load) it does nothing unless a price is older than
+ * 15 minutes, which keeps well inside the Demo plan's call limits.
+ */
+export async function refreshCryptoPrices(onlyIfStale = false): Promise<ActionResult> {
+  return run(async () => {
+    const { supabase } = await requireUser();
+    const { data: holdings, error } = await supabase
+      .from("investments")
+      .select("id, ticker, price_updated_at")
+      .eq("asset_type", "Crypto");
+    if (error) return fail(dbError(error));
+    if (!holdings?.length) return ok(onlyIfStale ? undefined : "No crypto holdings to update");
+    if (onlyIfStale && !holdings.some((h) => isPriceStale(h.price_updated_at, Date.now()))) return ok();
+
+    let result;
+    try {
+      result = await fetchCryptoPricesUsd(holdings.map((h) => h.ticker));
+    } catch (e) {
+      if (e instanceof CryptoPriceError) return fail(e.message);
+      throw e;
+    }
+
+    const now = new Date().toISOString();
+    const updated: string[] = [];
+    for (const h of holdings) {
+      const price = result.prices[h.ticker.toUpperCase()];
+      if (price === undefined) continue;
+      const { error: upError } = await supabase
+        .from("investments")
+        .update({ current_price_usd: price, price_updated_at: now })
+        .eq("id", h.id);
+      if (upError) return fail(dbError(upError));
+      updated.push(h.ticker);
+    }
+    if (updated.length) refreshApp();
+
+    const notFound = result.missing.length ? ` Not found on CoinGecko: ${result.missing.join(", ")}.` : "";
+    if (!updated.length) return result.missing.length ? fail(`No prices updated.${notFound}`) : ok();
+    return ok(`Updated ${updated.length} crypto price${updated.length === 1 ? "" : "s"} (${updated.join(", ")}).${notFound}`);
   });
 }
 

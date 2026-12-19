@@ -5,10 +5,12 @@ import { ActionButton } from "@/components/action-form";
 import { Dialog } from "@/components/dialog";
 import { InvestmentForm, PriceForm } from "@/components/forms/investment-forms";
 import { Badge, Card, CardTitle, EmptyState, PageHeader, PageSkeleton } from "@/components/ui";
-import { applyUsdRateToHoldings, deleteInvestment } from "@/lib/actions/investments";
-import { getRefData, requireUser, unwrap } from "@/lib/data";
+import { CryptoAutoRefresh } from "@/components/investments/crypto-auto-refresh";
+import { applyUsdRateToHoldings, deleteInvestment, refreshCryptoPrices } from "@/lib/actions/investments";
+import { coingeckoKey } from "@/lib/coingecko";
+import { COINGECKO_ATTRIBUTION_URL, CRYPTO_STALE_MINUTES, hasStaleCrypto } from "@/lib/crypto-prices";
+import { getProfile, getRefData, requireUser, unwrap } from "@/lib/data";
 import type { InvestmentHolding } from "@/lib/database.types";
-import { formatDate } from "@/lib/dates";
 import { formatMoney, formatNumber, formatPct, formatPHP } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Investments" };
@@ -50,7 +52,7 @@ function AllocationBars({ rows, label }: { rows: { name: string; pct: number; va
 
 async function InvestmentsContent() {
   const { supabase } = await requireUser();
-  const ref = await getRefData();
+  const [ref, profile] = await Promise.all([getRefData(), getProfile()]);
   const holdings = unwrap(
     await supabase.from("investment_holdings").select("*").order("market_value_php", { ascending: false }),
     "investments",
@@ -64,6 +66,17 @@ async function InvestmentsContent() {
   const cost = holdings.reduce((s, h) => s + Number(h.cost_basis_php), 0);
   const gain = value - cost;
   const valueUsd = holdings.reduce((s, h) => s + Number(h.market_value_usd), 0);
+  const crypto = holdings.filter((h) => h.asset_type === "Crypto");
+  const liveCrypto = Boolean(coingeckoKey()) && crypto.length > 0;
+  const cryptoStale = liveCrypto && hasStaleCrypto(crypto);
+  // Price timestamps in the user's timezone (a UTC date can be a day behind in Manila).
+  const priceTime = (iso: string, withTime: boolean) =>
+    new Intl.DateTimeFormat("en-PH", {
+      month: "short",
+      day: "numeric",
+      ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+      timeZone: profile?.timezone ?? "Asia/Manila",
+    } as const).format(new Date(iso));
   const staleFx = usdRate !== null && holdings.some((h) => Math.abs(Number(h.fx_rate_usd_to_php) - usdRate) > 0.0001);
 
   const byType = (["US Stock", "Crypto"] as const)
@@ -80,6 +93,11 @@ async function InvestmentsContent() {
         description="US stocks and crypto, priced in USD and valued in pesos."
         actions={
           <>
+            {liveCrypto ? (
+              <ActionButton action={refreshCryptoPrices.bind(null, false)} variant="secondary" size="md">
+                <RefreshCw aria-hidden className="size-4" /> Refresh crypto prices
+              </ActionButton>
+            ) : null}
             {staleFx ? (
               <ActionButton action={applyUsdRateToHoldings} variant="secondary" size="md">
                 <RefreshCw aria-hidden className="size-4" /> Re-value at ₱{usdRate?.toFixed(2)}/USD
@@ -91,6 +109,19 @@ async function InvestmentsContent() {
           </>
         }
       />
+
+      {liveCrypto ? (
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <span>
+            Crypto prices update automatically every {CRYPTO_STALE_MINUTES} minutes. Data provided by{" "}
+            <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noopener noreferrer" className="underline">
+              CoinGecko
+            </a>
+            .
+          </span>
+          <CryptoAutoRefresh stale={cryptoStale} showStatus />
+        </div>
+      ) : null}
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card>
@@ -148,7 +179,10 @@ async function InvestmentsContent() {
                       <td className="tabular px-2 text-right">
                         <span className="text-muted">{formatMoney(h.avg_buy_price_usd, "USD")}</span>
                         <span className="block">{formatMoney(h.current_price_usd, "USD")}</span>
-                        <span className="block text-[10px] text-muted">as of {formatDate(h.price_updated_at.slice(0, 10), { withYear: false })}</span>
+                        <span className="block text-[10px] text-muted">
+                          as of{" "}
+                          {priceTime(h.price_updated_at, h.asset_type === "Crypto" && liveCrypto)}
+                        </span>
                       </td>
                       <td className="tabular px-2 text-right">
                         {formatPHP(h.market_value_php)}

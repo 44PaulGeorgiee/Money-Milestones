@@ -23,6 +23,9 @@ import { daysBetween, formatDate, monthLabel, monthStart, nextMonthStart } from 
 import { cardDueInfo, categorySummary, computeKpis, rateMap } from "@/lib/finance";
 import { formatMoney, formatPct, formatPHP } from "@/lib/format";
 import { HEALTH_TONE } from "@/lib/tones";
+import { CryptoAutoRefresh } from "@/components/investments/crypto-auto-refresh";
+import { coingeckoKey } from "@/lib/coingecko";
+import { hasStaleCrypto } from "@/lib/crypto-prices";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -88,7 +91,7 @@ async function DashboardContent() {
   const next = nextMonthStart(today);
 
   const [holdingsRes, debtsRes, goalsRes, monthTxRes, budgetsRes, upcomingRes, recentRes] = await Promise.all([
-    supabase.from("investment_holdings").select("market_value_php, gain_loss_php"),
+    supabase.from("investment_holdings").select("market_value_php, gain_loss_php, asset_type, price_updated_at"),
     supabase.from("debts_receivables").select("direction, remaining_balance, currency_code").eq("status", "Open"),
     supabase.from("savings_goal_progress").select("status, current_saved, target_amount, required_monthly"),
     fetchAll((a, b) =>
@@ -101,6 +104,8 @@ async function DashboardContent() {
 
   const rates = rateMap(ref.currencies);
   const holdings = holdingsRes.data ?? [];
+  // Keep Total investments / Net worth current: re-price stale crypto in the background.
+  const cryptoStale = Boolean(coingeckoKey()) && hasStaleCrypto(holdings);
   const goals = goalsRes.data ?? [];
   if (monthTxRes.error) throw new Error(`Failed to load this month's transactions: ${monthTxRes.error.message}`);
   const monthTx = monthTxRes.data;
@@ -126,6 +131,7 @@ async function DashboardContent() {
 
   return (
     <>
+      <CryptoAutoRefresh stale={cryptoStale} />
       <PageHeader
         title={greeting}
         description={`${monthLabel(month)} at a glance · amounts in ₱`}

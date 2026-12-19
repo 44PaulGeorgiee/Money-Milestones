@@ -67,6 +67,10 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
 - `src/components/action-form.tsx` — `ActionForm` (inline errors, toast, auto-closes the enclosing `Dialog`),
   `SubmitButton`, `ActionButton`. `src/components/dialog.tsx` — native `<dialog>` modal with trigger.
 - `src/lib/parser.ts` — offline "Talk to Tarsi" rule-based parser. No imports, unit-tested in `parser.test.ts`.
+- Live crypto prices: `lib/coingecko.ts` (server-only fetch, Demo key in `x-cg-demo-api-key` header) +
+  `lib/crypto-prices.ts` (pure, tested). `refreshCryptoPrices(onlyIfStale)` in `actions/investments.ts`;
+  `CryptoAutoRefresh` re-prices Crypto holdings older than 15 min on /investments and /. Lookup is by ticker
+  symbol (CoinGecko picks the top-market-cap coin for a symbol); never writes a 0/invalid price.
 - `src/lib/calc.ts` — safe arithmetic evaluator (no `eval`). `src/lib/finance.ts` — KPI + summary math.
 - `src/lib/dates.ts` — ISO-date helpers with UTC math; "today" comes from the profile timezone (default Asia/Manila).
 - `src/lib/database.types.ts` — hand-written DB types in `supabase gen types` shape. **Update it with every migration.**
@@ -142,5 +146,5 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
 - Mobile-first: bottom nav < `lg`, sidebar ≥ `lg`. Theme via `next-themes` (`.dark` class).
 - Secrets: only `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`; legacy
   `NEXT_PUBLIC_SUPABASE_ANON_KEY` still accepted) reach the browser. `SUPABASE_SECRET_KEY` (or legacy
-  `SUPABASE_SERVICE_ROLE_KEY`) and `FX_API_KEY` are server-only; all env reads go through `src/lib/env.ts`. Never commit `.env*` (except `.env.example`).
+  `SUPABASE_SERVICE_ROLE_KEY`), `FX_API_KEY` and `COINGECKO_API_KEY` are server-only; all env reads go through `src/lib/env.ts`. Never commit `.env*` (except `.env.example`).
 - Branches: `feat/*`, `fix/*`, `chore/*`; run `npm run check` before opening a PR.
