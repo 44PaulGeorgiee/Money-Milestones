@@ -8,8 +8,8 @@ import type {
   SavingsGoalProgress,
   Transaction,
 } from "./database.types";
-import { daysBetween, nextDayOfMonth } from "./dates";
-import { round2 } from "./format";
+import { daysBetween, nextDayOfMonth } from "./dates.ts";
+import { round2 } from "./format.ts";
 
 export type RateMap = Record<string, number>;
 

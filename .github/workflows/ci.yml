@@ -27,6 +27,8 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          # Placeholders: the build never calls Supabase. Real values live in Vercel.
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_placeholder
+          # Non-placeholder dummy values, so the build takes the same "Supabase
+          # configured" code path as Vercel (placeholders would render the setup
+          # notice instead). The build never calls Supabase. Real values live in Vercel.
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-build-only.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci-build-only

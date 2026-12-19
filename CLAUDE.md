@@ -27,6 +27,8 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
   reads `Date.now()`, which otherwise fails runtime prerenders triggered by link prefetches. Keep it.
 - `ActionForm` dispatches submits manually (no React 19 auto-reset), so input survives a validation error.
   Use `resetOnSuccess` to clear after a save; `SubmitButton` reads pending state from `ActionForm`'s context.
+- Post-login redirects (`?next=`) go through `safeRedirectPath()` (`lib/safe-path.ts`); it blocks `//host` and `/\host`.
+- Signed-in pages have an error boundary (`src/app/(app)/error.tsx`); data loaders throw rather than show ₱0.
 - `lib/env.ts` normalizes `NEXT_PUBLIC_SUPABASE_URL` (strips `/rest/v1` etc.) and treats `.env.example`
   placeholders as unset, so `/` and `/login` show the setup notice instead of failing.
 - Middleware is called **Proxy** now: `src/proxy.ts` → `src/lib/supabase/proxy.ts` refreshes the session and
@@ -101,6 +103,19 @@ the `on_auth_user_created` trigger runs it on signup.
 **Balance sign convention** (keep `txSign()` in `lib/constants.ts` in sync with the view): Income, Repayment,
 Investment Sell add to `account_id`; everything else subtracts. Transfer and Debt Payment also add to
 `to_account_id`. Only `status = 'Paid'` affects balances. Credit cards carry negative balances when owed.
+
+**Financial integrity rules** (migration `20261220000100_integrity_fixes.sql`, tests in `db.test.mjs`):
+- Editing/deleting a transaction linked to a debt (`debt_id`, Debt Payment/Repayment, Paid) adjusts
+  `debts_receivables.repaid_amount` via the `transactions_sync_debt_repaid` trigger. Inserts are counted by
+  `log_debt_repayment` itself. A linked repayment can't change currency.
+- `mark_recurring_paid(…, p_expected_due_date)` rejects a second payment for the same due date and items already
+  Paid. `markRecurringPaid` falls back to the 4-arg call on `PGRST202` (database not yet migrated).
+- Archived accounts are excluded from KPIs and wallet totals, so `setAccountArchived` refuses a non-zero balance.
+- `ActionForm` ignores a second submit while one is in flight (no duplicate transactions on double-click).
+- Supabase returns at most 1000 rows per request: totals and exports use `fetchAll()`
+  (`lib/supabase/fetch-all.ts`, paged `.range()` with a unique `order`). Never rely on `.limit(n > 1000)`.
+- Unlinked by design: goal contributions don't move wallet money; editing an Investment Buy transaction doesn't
+  change holdings; deleting a Mark Paid transaction doesn't roll back the due date.
 
 ### RLS rules
 
