@@ -398,6 +398,7 @@ export type Database = {
           p_paid_date?: string | null;
           p_account_id?: string | null;
           p_log_transaction?: boolean;
+          p_expected_due_date?: string | null;
         };
         Returns: string | null;
       };

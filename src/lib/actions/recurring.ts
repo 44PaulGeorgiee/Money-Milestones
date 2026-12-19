@@ -80,12 +80,22 @@ export async function markRecurringPaid(_prev: ActionResult | null, fd: FormData
     const log = bool(fd, "log_transaction");
     const accountId = uuid(fd, "account_id", { label: "Account" });
     if (log && !accountId) throw new FieldError("Choose the account this was paid from (or untick logging)");
-    const { error } = await supabase.rpc("mark_recurring_paid", {
+    const args = {
       p_item_id: itemId,
       p_paid_date: date(fd, "paid_date"),
       p_account_id: accountId,
       p_log_transaction: log,
+    };
+    // Duplicate guard: the RPC rejects the call if this due date was already paid.
+    let { error } = await supabase.rpc("mark_recurring_paid", {
+      ...args,
+      p_expected_due_date: date(fd, "expected_due_date"),
     });
+    if (error?.code === "PGRST202") {
+      // Database not yet migrated to 20261220000100_integrity_fixes.sql: the
+      // guard parameter doesn't exist there. Fall back to the original call.
+      ({ error } = await supabase.rpc("mark_recurring_paid", args));
+    }
     if (error) return fail(dbError(error));
     refreshApp();
     return ok(log ? "Marked paid and logged" : "Marked paid");

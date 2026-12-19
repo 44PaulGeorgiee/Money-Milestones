@@ -150,7 +150,15 @@ export function MarkPaidForm({
   accounts,
   today,
 }: {
-  item: { id: string; name: string; amount: number; currency_code: string; account_id: string | null; item_type: RecurringType };
+  item: {
+    id: string;
+    name: string;
+    amount: number;
+    currency_code: string;
+    account_id: string | null;
+    item_type: RecurringType;
+    next_due_date: string;
+  };
   accounts: Acct[];
   today: string;
 }) {
@@ -158,6 +166,7 @@ export function MarkPaidForm({
   return (
     <ActionForm action={markRecurringPaid}>
       <input type="hidden" name="item_id" value={item.id} />
+      <input type="hidden" name="expected_due_date" value={item.next_due_date} />
       <p className="text-sm">
         {item.item_type === "Income" ? "Received" : "Paid"} <strong>{item.name}</strong> ·{" "}
         <span className="tabular">{formatMoney(item.amount, item.currency_code)}</span>

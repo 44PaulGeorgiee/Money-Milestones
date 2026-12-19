@@ -131,9 +131,64 @@ test("log_debt_repayment settles debts and rejects over-payment", async () => {
   await assert.rejects(as(U1, "select public.log_debt_repayment($1, 1, null)", [debt.id]), /exceeds remaining/);
 });
 
+test("editing or deleting a linked repayment keeps the debt in step with the wallet", async () => {
+  const acct = await one(U2, "select id from accounts where name = 'Cash on Hand'");
+  const debt = await one(
+    U2,
+    "insert into debts_receivables (direction, counterparty, original_amount, currency_code) values ('Debt Owed', 'Audit Lender', 1000, 'PHP') returning id",
+  );
+  const tx = await one(U2, "select public.log_debt_repayment($1, 300, $2) as id", [debt.id, acct.id]);
+  const repaid = async () => num((await one(U2, "select repaid_amount from debts_receivables where id = $1", [debt.id])).repaid_amount);
+  assert.equal(await repaid(), 300);
+
+  await as(U2, "update transactions set amount = 450 where id = $1", [tx.id]);
+  assert.equal(await repaid(), 450, "editing the amount moves repaid_amount by the difference");
+
+  await as(U2, "update transactions set notes = 'just a note' where id = $1", [tx.id]);
+  assert.equal(await repaid(), 450, "unrelated edits do not touch the debt");
+
+  await as(U2, "update transactions set status = 'Planned' where id = $1", [tx.id]);
+  assert.equal(await repaid(), 0, "a repayment that is no longer Paid stops counting");
+  await as(U2, "update transactions set status = 'Paid' where id = $1", [tx.id]);
+  assert.equal(await repaid(), 450);
+
+  await assert.rejects(as(U2, "update transactions set amount = 5000 where id = $1", [tx.id]), /repaid_not_above_original/);
+  await assert.rejects(as(U2, "update transactions set currency_code = 'USD', fx_rate_used = 58.5 where id = $1", [tx.id]), /debt's currency/);
+
+  await as(U2, "delete from transactions where id = $1", [tx.id]);
+  assert.equal(await repaid(), 0, "deleting the repayment restores the debt");
+  const d = await one(U2, "select status, remaining_balance from debts_receivables where id = $1", [debt.id]);
+  assert.deepEqual([d.status, num(d.remaining_balance)], ["Open", 1000]);
+});
+
+test("mark_recurring_paid rejects a duplicate payment for the same due date", async () => {
+  const acct = await one(U2, "select id from accounts where name = 'Cash on Hand'");
+  const item = await one(
+    U2,
+    "insert into recurring_items (name, item_type, amount, currency_code, frequency, next_due_date, account_id) values ('Audit Bill', 'Bill', 500, 'PHP', 'Monthly', '2026-12-25', $1) returning id",
+    [acct.id],
+  );
+  const count = async () => (await one(U2, "select count(*)::int as n from transactions where recurring_item_id = $1", [item.id])).n;
+  await as(U2, "select public.mark_recurring_paid($1, '2026-12-20', $2, true, '2026-12-25')", [item.id, acct.id]);
+  assert.equal(await count(), 1);
+  await assert.rejects(
+    as(U2, "select public.mark_recurring_paid($1, '2026-12-20', $2, true, '2026-12-25')", [item.id, acct.id]),
+    /already marked paid/,
+  );
+  assert.equal(await count(), 1, "the second click created no transaction");
+  const next = await one(U2, "select next_due_date::text as d from recurring_items where id = $1", [item.id]);
+  assert.equal(next.d, "2027-01-25", "due date advanced exactly once");
+
+  await as(U2, "update recurring_items set frequency = 'Once', status = 'Paid' where id = $1", [item.id]);
+  await assert.rejects(as(U2, "select public.mark_recurring_paid($1, null, $2, true)", [item.id, acct.id]), /already marked paid/);
+});
+
 test("RLS: users cannot read or write each other's rows", async () => {
   const u1acct = (await one(U1, "select id from accounts limit 1")).id;
-  assert.equal((await one(U2, "select count(*)::int as n from transactions")).n, 0);
+  const seen = await one(U2, `select count(*) filter (where user_id <> '${U2}')::int as foreign_rows,
+                                    (select count(*)::int from transactions where user_id = '${U1}') as u1_rows
+                             from transactions`);
+  assert.deepEqual(seen, { foreign_rows: 0, u1_rows: 0 }, "U2 sees only its own transactions");
   assert.equal((await as(U2, "update accounts set name = 'x' where id = $1", [u1acct])).affectedRows, 0);
   assert.equal((await as(U2, "delete from accounts where id = $1", [u1acct])).affectedRows, 0);
   await assert.rejects(
