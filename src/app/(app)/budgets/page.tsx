@@ -17,6 +17,7 @@ import {
 } from "@/components/ui";
 import { copyBudgets, deleteBudget } from "@/lib/actions/budgets";
 import { getRefData, getToday, requireUser, unwrap } from "@/lib/data";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import type { BudgetStatusRow } from "@/lib/database.types";
 import { addMonths, monthLabel, monthStart, nextMonthStart, parseMonthParam } from "@/lib/dates";
 import { categorySummary } from "@/lib/finance";
@@ -51,13 +52,17 @@ async function BudgetsContent({ searchParams }: { searchParams: SearchParams }) 
 
   const [budgetsRes, txRes] = await Promise.all([
     supabase.from("budget_status").select("*").eq("month", month).order("category_name").order("subcategory_name", { nullsFirst: true }),
-    supabase
-      .from("transactions")
-      .select("tx_type, status, category_id, amount_php")
-      .eq("tx_type", "Expense")
-      .eq("status", "Paid")
-      .gte("tx_date", month)
-      .lt("tx_date", next),
+    fetchAll((a, b) =>
+      supabase
+        .from("transactions")
+        .select("id, tx_type, status, category_id, amount_php")
+        .eq("tx_type", "Expense")
+        .eq("status", "Paid")
+        .gte("tx_date", month)
+        .lt("tx_date", next)
+        .order("id")
+        .range(a, b),
+    ),
   ]);
   const budgets = unwrap(budgetsRes, "budgets") as BudgetStatusRow[];
   const expenseCats = ref.categories.filter((c) => c.kind === "expense" && !c.is_archived);

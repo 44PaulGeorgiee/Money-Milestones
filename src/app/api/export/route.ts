@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { toCSV } from "@/lib/csv";
 import { todayISO } from "@/lib/dates";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { applyTxFilters, parseTxFilters } from "@/lib/tx-filters";
 
@@ -17,6 +18,9 @@ const TABLES = [
   "investments",
 ] as const;
 type Table = (typeof TABLES)[number];
+
+/** Unique sort key per table, so paging past the API's row cap is stable. */
+const ORDER_KEY: Partial<Record<Table, string>> = { config_currencies: "code" };
 
 /**
  * GET /api/export?dataset=<table|all>&format=<csv|json>[&transaction filters]
@@ -43,17 +47,27 @@ export async function GET(request: NextRequest) {
   if (dataset === "all") {
     const entries = await Promise.all(
       TABLES.map(async (t) => {
-        const { data, error } = await supabase.from(t).select("*").limit(50000);
-        return [t, error ? { error: error.message } : data] as const;
+        const { data, error } = await fetchAll((from, to) =>
+          supabase.from(t).select("*").order(ORDER_KEY[t] ?? "id").range(from, to),
+        );
+        return [t, data, error] as const;
       }),
     );
+    // A backup with a missing table must not look complete.
+    const failed = entries.filter(([, , error]) => error);
+    if (failed.length) {
+      return NextResponse.json(
+        { error: `Backup incomplete: could not read ${failed.map(([t, , e]) => `${t} (${e!.message})`).join(", ")}` },
+        { status: 500 },
+      );
+    }
     const profile = await supabase.from("profiles").select("*").maybeSingle();
     const backup = {
       app: "tarsi-budget-tracker",
       version: 1,
       exported_at: new Date().toISOString(),
       profile: profile.data,
-      ...Object.fromEntries(entries),
+      ...Object.fromEntries(entries.map(([t, data]) => [t, data])),
     };
     return new NextResponse(JSON.stringify(backup, null, 2), {
       headers: headers(`tarsi-backup-${stamp}.json`, "application/json; charset=utf-8"),
@@ -69,9 +83,12 @@ export async function GET(request: NextRequest) {
   if (table === "transactions") {
     const filters = parseTxFilters(params);
     const [txs, accounts, categories, subcategories] = await Promise.all([
-      applyTxFilters(supabase.from("transactions").select("*"), filters)
-        .order("tx_date", { ascending: false })
-        .limit(50000),
+      fetchAll((from, to) =>
+        applyTxFilters(supabase.from("transactions").select("*"), filters)
+          .order("tx_date", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       supabase.from("accounts").select("id, name"),
       supabase.from("categories").select("id, name"),
       supabase.from("subcategories").select("id, name"),
@@ -99,7 +116,9 @@ export async function GET(request: NextRequest) {
       id: t.id,
     }));
   } else {
-    const { data, error } = await supabase.from(table).select("*").limit(50000);
+    const { data, error } = await fetchAll((from, to) =>
+      supabase.from(table).select("*").order(ORDER_KEY[table] ?? "id").range(from, to),
+    );
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     rows = (data ?? []).map((r: Record<string, unknown>) =>
       Object.fromEntries(Object.entries(r).filter(([key]) => key !== "user_id")),

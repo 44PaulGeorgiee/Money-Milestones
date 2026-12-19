@@ -17,6 +17,7 @@ import {
 } from "@/components/ui";
 import { TX_STATUSES, TX_TYPES, txSign } from "@/lib/constants";
 import { getRefData, getToday, requireUser } from "@/lib/data";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import type { Transaction } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatPHP } from "@/lib/format";
@@ -50,9 +51,13 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
       .order("tx_date", { ascending: false })
       .order("created_at", { ascending: false })
       .range(from, from + PAGE_SIZE - 1),
-    applyTxFilters(supabase.from("transactions").select("tx_type, status, amount_php"), filters).limit(10000),
+    // Totals must see every matching row, not just the API's first 1000.
+    fetchAll((a, b) =>
+      applyTxFilters(supabase.from("transactions").select("id, tx_type, status, amount_php"), filters).order("id").range(a, b),
+    ),
   ]);
   if (list.error) throw new Error(list.error.message);
+  if (totals.error) throw new Error(`Failed to load totals: ${totals.error.message}`);
 
   const rows = list.data ?? [];
   const total = list.count ?? rows.length;

@@ -17,6 +17,7 @@ import { Suspense } from "react";
 import { BudgetVsActualChart } from "@/components/dashboard/budget-chart";
 import { buttonClass, Card, CardTitle, cx, EmptyState, PageHeader, PageSkeleton, ProgressBar, StatusPill } from "@/components/ui";
 import { getProfile, getRefData, getToday, requireUser } from "@/lib/data";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import type { BudgetStatusRow } from "@/lib/database.types";
 import { daysBetween, formatDate, monthLabel, monthStart, nextMonthStart } from "@/lib/dates";
 import { cardDueInfo, categorySummary, computeKpis, rateMap } from "@/lib/finance";
@@ -90,7 +91,9 @@ async function DashboardContent() {
     supabase.from("investment_holdings").select("market_value_php, gain_loss_php"),
     supabase.from("debts_receivables").select("direction, remaining_balance, currency_code").eq("status", "Open"),
     supabase.from("savings_goal_progress").select("status, current_saved, target_amount, required_monthly"),
-    supabase.from("transactions").select("tx_type, status, amount_php, category_id").gte("tx_date", month).lt("tx_date", next),
+    fetchAll((a, b) =>
+      supabase.from("transactions").select("id, tx_type, status, amount_php, category_id").gte("tx_date", month).lt("tx_date", next).order("id").range(a, b),
+    ),
     supabase.from("budget_status").select("*").eq("month", month).is("subcategory_id", null).order("limit_amount", { ascending: false }),
     supabase.from("recurring_items").select("id, name, item_type, amount, currency_code, next_due_date, status").neq("status", "Paid").order("next_due_date").limit(6),
     supabase.from("transactions").select("id, tx_date, tx_type, description, amount, currency_code, category_id, status").order("tx_date", { ascending: false }).order("created_at", { ascending: false }).limit(6),
@@ -99,7 +102,8 @@ async function DashboardContent() {
   const rates = rateMap(ref.currencies);
   const holdings = holdingsRes.data ?? [];
   const goals = goalsRes.data ?? [];
-  const monthTx = monthTxRes.data ?? [];
+  if (monthTxRes.error) throw new Error(`Failed to load this month's transactions: ${monthTxRes.error.message}`);
+  const monthTx = monthTxRes.data;
   const budgets = (budgetsRes.data ?? []) as BudgetStatusRow[];
 
   const kpis = computeKpis({
