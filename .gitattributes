@@ -1,0 +1,3 @@
+# Normalize line endings across Windows, CI and Vercel.
+* text=auto eol=lf
+*.ico binary
