@@ -92,7 +92,7 @@ valuations are **generated columns**.
 
 | Table | Key points |
 | --- | --- |
-| `profiles` | 1:1 with `auth.users`; `display_name`, `timezone` |
+| `profiles` | 1:1 with `auth.users`; `display_name`, `timezone`, `display_currency` (default PHP; display only) |
 | `config_currencies` | Per-user FX table, PK `(user_id, code)`. PHP row locked at 1.00 (trigger) and undeletable (RLS). Seeded: PHP, USD, SGD, EUR, JPY |
 | `accounts` | `account_type` Cash/Bank/E-Wallet/Credit Card/Investment/Other; card fields `credit_limit`, `statement_day`, `due_day`, `billed_amount`; `opening_balance`; archive via `is_archived` |
 | `categories`, `subcategories` | Parent/child, `kind` expense/income |
@@ -148,6 +148,9 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
 
 ## Conventions
 
+- Display currency: values are stored/calculated in PHP. /investments converts for display only with
+  `lib/display-currency.ts` (`resolveDisplayCurrency` falls back to PHP, `fromPhp`, `unitPriceIn` keeps native
+  quotes); rates come from `config_currencies` and auto-refresh via `fetchLatestRates` when > 12 h old.
 - Money: display with `formatMoney`/`formatPHP` (`₱1,234.56`); never float-sum in SQL-facing code without
   `round2`. Always show PHP equivalents for foreign-currency amounts.
 - Status is never color-only: use `StatusPill` (icon + label). Chart colors use the CSS vars `--series-1/2`

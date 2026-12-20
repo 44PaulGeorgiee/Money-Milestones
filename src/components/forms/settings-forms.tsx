@@ -9,6 +9,7 @@ import {
   saveCategory,
   saveCurrency,
   saveSubcategory,
+  updateDisplayCurrency,
   updateProfile,
 } from "@/lib/actions/settings";
 
@@ -33,6 +34,25 @@ export function ProfileForm({ displayName, timezone }: { displayName: string; ti
       <div className="flex justify-end">
         <SubmitButton size="sm">Save profile</SubmitButton>
       </div>
+    </ActionForm>
+  );
+}
+
+/** "Show investments in": display currency, PHP by default. */
+export function DisplayCurrencyForm({ current, codes }: { current: string; codes: string[] }) {
+  const options = codes.includes(current) ? codes : [current, ...codes];
+  return (
+    <ActionForm action={updateDisplayCurrency} keepOpen className="flex flex-wrap items-end gap-2 space-y-0">
+      <Field label="Show investments in" htmlFor="display_currency" className="min-w-40 flex-1">
+        <Select id="display_currency" name="display_currency" defaultValue={current}>
+          {options.map((c) => (
+            <option key={c} value={c}>
+              {c === "PHP" ? "PHP (default)" : c}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <SubmitButton size="sm">Save</SubmitButton>
     </ActionForm>
   );
 }
