@@ -91,38 +91,6 @@ export async function fetchLatestRates(): Promise<ActionResult> {
   });
 }
 
-/**
- * Chooses the currency the Investments page shows amounts in (stored on the
- * profile, default PHP). Must be one of the user's currencies. Switching to a
- * foreign currency also pulls the latest rates so the conversion is current.
- */
-export async function updateDisplayCurrency(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
-    const { supabase, userId } = await requireUser();
-    const code = (str(fd, "display_currency", { required: true, label: "Currency" }) ?? "").toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code)) throw new FieldError("Choose a currency");
-    const { data: cur, error: curErr } = await supabase
-      .from("config_currencies")
-      .select("code")
-      .eq("code", code)
-      .maybeSingle();
-    if (curErr) return fail(dbError(curErr));
-    if (!cur) throw new FieldError(`Add ${code} under Currencies first`);
-
-    const { error } = await supabase.from("profiles").update({ display_currency: code }).eq("id", userId);
-    if (error) {
-      // PGRST204: the column isn't there yet (migration 20261222000100 not run).
-      if (error.code === "PGRST204" || /display_currency/.test(error.message)) {
-        return fail("The database isn't updated for this yet. Run the display-currency migration in Supabase first.");
-      }
-      return fail(dbError(error));
-    }
-    if (code !== "PHP") await fetchLatestRates(); // best effort: manual rates still work if offline
-    refreshApp();
-    return ok(code === "PHP" ? "Showing investments in pesos" : `Showing investments in ${code}`);
-  });
-}
-
 // ---- categories -------------------------------------------------------------
 
 export async function saveCategory(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {

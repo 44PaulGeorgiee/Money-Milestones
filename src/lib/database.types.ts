@@ -35,8 +35,6 @@ export type Profile = {
   display_name: string | null;
   base_currency: string;
   timezone: string;
-  /** Currency the Investments page shows amounts in (default PHP). Display only. */
-  display_currency: string;
 } & Timestamps;
 
 export type Currency = {
@@ -301,7 +299,7 @@ type ViewDef<Row> = { Row: Row; Relationships: [] };
 export type Database = {
   public: {
     Tables: {
-      profiles: TableDef<Profile, Insertable<Profile, "display_name" | "base_currency" | "timezone" | "display_currency">>;
+      profiles: TableDef<Profile, Insertable<Profile, "display_name" | "base_currency" | "timezone">>;
       config_currencies: TableDef<Currency, Insertable<Currency, "user_id" | "symbol" | "is_base">>;
       accounts: TableDef<
         Account,

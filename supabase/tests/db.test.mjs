@@ -276,14 +276,3 @@ test("PH Stock holdings are valued in pesos (rate pinned to 1) and stay out of U
   assert.ok(Math.abs(alloc - 100) <= 0.02, `allocation sums to ${alloc}`);
   await as(U2, "delete from investments where ticker in ('AREIT', 'BTC')");
 });
-
-test("display currency: PHP by default, users change only their own", async () => {
-  assert.equal((await one(U2, "select display_currency from profiles")).display_currency, "PHP");
-  await as(U2, "update profiles set display_currency = 'USD'");
-  assert.equal((await one(U2, "select display_currency from profiles")).display_currency, "USD");
-  await assert.rejects(as(U2, "update profiles set display_currency = 'usd!'"), /profiles_display_currency_format/);
-  assert.equal((await as(U2, `update profiles set display_currency = 'EUR' where id = '${U1}'`)).affectedRows, 0);
-  const u1 = (await db.query(`select display_currency from profiles where id = $1`, [U1])).rows[0];
-  assert.notEqual(u1?.display_currency, "EUR"); // untouched (or no profile row in the test seed)
-  await as(U2, "update profiles set display_currency = 'PHP'");
-});

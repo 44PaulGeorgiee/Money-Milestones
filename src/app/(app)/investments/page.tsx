@@ -10,7 +10,6 @@ import { applyUsdRateToHoldings, deleteInvestment, refreshCryptoPrices, refreshP
 import { coingeckoKey } from "@/lib/coingecko";
 import { COINGECKO_ATTRIBUTION_URL, CRYPTO_STALE_MINUTES, hasStaleCrypto } from "@/lib/crypto-prices";
 import { getProfile, getRefData, requireUser, unwrap } from "@/lib/data";
-import { type DisplayCurrency, fromPhp, isFxStale, resolveDisplayCurrency, unitPriceIn } from "@/lib/display-currency";
 import type { InvestmentHolding } from "@/lib/database.types";
 import { formatMoney, formatNumber, formatPct, formatPHP } from "@/lib/format";
 
@@ -31,15 +30,7 @@ export default function InvestmentsPage() {
   );
 }
 
-function AllocationBars({
-  rows,
-  label,
-  display,
-}: {
-  rows: { name: string; pct: number; value: number }[];
-  label: string;
-  display: DisplayCurrency;
-}) {
+function AllocationBars({ rows, label }: { rows: { name: string; pct: number; value: number }[]; label: string }) {
   return (
     <ul className="space-y-2.5" aria-label={label}>
       {rows.map((r) => (
@@ -47,7 +38,7 @@ function AllocationBars({
           <div className="mb-1 flex justify-between gap-2 text-xs">
             <span className="font-medium">{r.name}</span>
             <span className="tabular text-muted">
-              {formatMoney(fromPhp(r.value, display), display.code, { compact: true })} · {formatPct(r.pct)}
+              {formatPHP(r.value, { compact: true })} · {formatPct(r.pct)}
             </span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-surface-2" aria-hidden>
@@ -70,12 +61,6 @@ async function InvestmentsContent() {
   const usd = ref.currencies.find((c) => c.code === "USD");
   const usdRate = usd ? Number(usd.fx_rate_to_php) : null;
   const accounts = ref.accounts.filter((a) => !a.is_archived).map((a) => ({ id: a.id, name: a.name }));
-  // Everything is calculated in pesos; this only chooses the currency it is shown in (Settings, default PHP).
-  const display = resolveDisplayCurrency(profile?.display_currency, ref.currencies);
-  const inPhp = display.code === "PHP";
-  const money = (php: number | null | undefined, opts?: { signed?: boolean }) =>
-    formatMoney(fromPhp(php, display), display.code, opts);
-  const fxStale = isFxStale(display);
 
   const value = holdings.reduce((s, h) => s + Number(h.market_value_php), 0);
   const cost = holdings.reduce((s, h) => s + Number(h.cost_basis_php), 0);
@@ -148,43 +133,24 @@ async function InvestmentsContent() {
             </span>
           ) : null}
           {phStocks.length ? <span>PH stock prices use the latest close in your PSE quotes table.</span> : null}
-          <PriceAutoRefresh cryptoStale={cryptoStale} pse={phStocks.length > 0} fxStale={fxStale} showStatus />
-        </div>
-      ) : null}
-      {!inPhp ? (
-        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          <span>
-            Amounts shown in {display.code} at {formatPHP(display.rate)} per 1 {display.code}
-            {display.updatedAt ? ` (rate updated ${priceTime(display.updatedAt, true)})` : ""}. Change this in{" "}
-            <a href="/settings" className="underline">
-              Settings → Currencies
-            </a>
-            .
-          </span>
-          {!liveCrypto && !phStocks.length ? (
-            <PriceAutoRefresh cryptoStale={false} pse={false} fxStale={fxStale} showStatus />
-          ) : null}
+          <PriceAutoRefresh cryptoStale={cryptoStale} pse={phStocks.length > 0} showStatus />
         </div>
       ) : null}
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card>
           <p className="text-xs text-muted">Portfolio value</p>
-          <p className="tabular mt-1 text-lg font-semibold">{money(value)}</p>
-          {inPhp ? (
-            valueUsd !== null ? <p className="tabular text-xs text-muted">≈ {formatMoney(valueUsd, "USD")}</p> : null
-          ) : (
-            <p className="tabular text-xs text-muted">≈ {formatPHP(value)}</p>
-          )}
+          <p className="tabular mt-1 text-lg font-semibold">{formatPHP(value)}</p>
+          {valueUsd !== null ? <p className="tabular text-xs text-muted">≈ {formatMoney(valueUsd, "USD")}</p> : null}
         </Card>
         <Card>
           <p className="text-xs text-muted">Cost basis</p>
-          <p className="tabular mt-1 text-lg font-semibold">{money(cost)}</p>
+          <p className="tabular mt-1 text-lg font-semibold">{formatPHP(cost)}</p>
         </Card>
         <Card>
           <p className="text-xs text-muted">Unrealized gain/loss</p>
           <p className={`tabular mt-1 text-lg font-semibold ${gain < 0 ? "text-critical" : "text-good"}`}>
-            {money(gain, { signed: true })}
+            {formatPHP(gain, { signed: true })}
           </p>
           <p className="tabular text-xs text-muted">{cost > 0 ? formatPct((gain / cost) * 100, 2) : "—"}</p>
         </Card>
@@ -208,7 +174,7 @@ async function InvestmentsContent() {
                   <th scope="col" className="px-4 py-2 font-medium">Holding</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Qty</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Avg / Price</th>
-                  <th scope="col" className="px-2 py-2 text-right font-medium">Value ({display.code})</th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">Value (PHP)</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Gain/Loss</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Alloc.</th>
                   <th scope="col" className="px-2 py-2"><span className="sr-only">Actions</span></th>
@@ -226,25 +192,21 @@ async function InvestmentsContent() {
                       </th>
                       <td className="tabular px-2 text-right">{formatNumber(h.quantity, 8)}</td>
                       <td className="tabular px-2 text-right">
-                        <span className="text-muted">
-                          {formatMoney(unitPriceIn(h.avg_buy_price_usd, qc, h.fx_rate_usd_to_php, display), display.code)}
-                        </span>
-                        <span className="block">
-                          {formatMoney(unitPriceIn(h.current_price_usd, qc, h.fx_rate_usd_to_php, display), display.code)}
-                        </span>
+                        <span className="text-muted">{formatMoney(h.avg_buy_price_usd, qc)}</span>
+                        <span className="block">{formatMoney(h.current_price_usd, qc)}</span>
                         <span className="block text-[10px] text-muted">
                           as of{" "}
                           {priceTime(h.price_updated_at, h.asset_type === "Crypto" && liveCrypto)}
                         </span>
                       </td>
                       <td className="tabular px-2 text-right">
-                        {money(h.market_value_php)}
-                        {qc === "USD" && inPhp ? (
+                        {formatPHP(h.market_value_php)}
+                        {qc === "USD" ? (
                           <span className="block text-[10px] text-muted">@ ₱{Number(h.fx_rate_usd_to_php).toFixed(2)}</span>
                         ) : null}
                       </td>
                       <td className={`tabular px-2 text-right ${g < 0 ? "text-critical" : "text-good"}`}>
-                        {money(g, { signed: true })}
+                        {formatPHP(g, { signed: true })}
                         <span className="block text-xs">{h.gain_loss_pct !== null ? formatPct(h.gain_loss_pct, 2) : "—"}</span>
                       </td>
                       <td className="tabular px-2 text-right">{formatPct(h.allocation_pct)}</td>
@@ -271,7 +233,6 @@ async function InvestmentsContent() {
             <Card>
               <CardTitle>Allocation by holding</CardTitle>
               <AllocationBars
-                display={display}
                 label="Allocation by holding"
                 rows={holdings.map((h) => ({ name: h.ticker, value: Number(h.market_value_php), pct: Number(h.allocation_pct) }))}
               />
@@ -279,7 +240,7 @@ async function InvestmentsContent() {
             {byType.length > 1 ? (
               <Card>
                 <CardTitle>By asset type</CardTitle>
-                <AllocationBars display={display} label="Allocation by asset type" rows={byType} />
+                <AllocationBars label="Allocation by asset type" rows={byType} />
               </Card>
             ) : null}
           </div>

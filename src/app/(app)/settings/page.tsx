@@ -6,7 +6,6 @@ import { ActionButton } from "@/components/action-form";
 import { Dialog } from "@/components/dialog";
 import {
   AddCurrencyForm,
-  DisplayCurrencyForm,
   CategoryForm,
   DeleteAccountForm,
   ProfileForm,
@@ -121,16 +120,6 @@ async function SettingsContent() {
         >
           Currencies & FX rates
         </CardTitle>
-        <div className="mb-4 rounded-xl bg-surface-2 p-3">
-          <DisplayCurrencyForm
-            current={profile?.display_currency ?? "PHP"}
-            codes={ref.currencies.map((c) => c.code)}
-          />
-          <p className="mt-2 text-xs text-muted">
-            Amounts are kept in pesos and converted with the rates below for display. Choosing another currency
-            fetches the latest rates; they refresh automatically when older than 12 hours.
-          </p>
-        </div>
         <p className="mb-3 text-xs text-muted">
           Base currency is the Philippine Peso. Rates are pesos per 1 unit and are used for new transactions; past
           transactions keep the rate they were logged with.

@@ -49,14 +49,7 @@ async function latestPseQuotes(supabase: Db, tickers: string[]) {
   const quotes: Record<string, PseQuote> = {};
   const missing: string[] = [];
   for (const [i, r] of results.entries()) {
-    if (r.error) {
-      // PGRST205: the table isn't in this Supabase project (migration not run here).
-      throw new FieldError(
-        r.error.code === "PGRST205"
-          ? "The PSE quotes table (market_quotes_PSEI) isn't in this app's Supabase project yet. Run the PSE migration there and add your quotes."
-          : `Could not read PSE quotes: ${dbError(r.error)}`,
-      );
-    }
+    if (r.error) throw new FieldError(`Could not read PSE quotes: ${dbError(r.error)}`);
     const q = toPseQuote(r.data?.[0]);
     if (q) quotes[unique[i]] = q;
     else missing.push(unique[i]);
@@ -92,8 +85,7 @@ export async function saveInvestment(_prev: ActionResult | null, fd: FormData): 
     let priceAsOf = new Date().toISOString();
     // PH stock with no price typed in: use the latest close from the PSE quotes table.
     if (currentPrice === null && isPhStock) {
-      // Quotes unavailable must not block saving: fall back to the buy price below.
-      const q = (await latestPseQuotes(supabase, [ticker]).catch(() => null))?.quotes[ticker];
+      const q = (await latestPseQuotes(supabase, [ticker])).quotes[ticker];
       if (q) {
         currentPrice = q.price;
         priceAsOf = q.asOf;
