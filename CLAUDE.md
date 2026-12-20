@@ -49,7 +49,7 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
 | `/cashflow` | `src/app/(app)/cashflow/page.tsx` | Recurring bills/subscriptions/installments/income, Mark Paid, Postpone |
 | `/goals` | `src/app/(app)/goals/page.tsx` | Savings goals, monthly set-aside, contribute, archive (`?show=archived`) |
 | `/debts` | `src/app/(app)/debts/page.tsx` | Debts owed + receivables (utang), partial repayments |
-| `/investments` | `src/app/(app)/investments/page.tsx` | US stocks & crypto, USD→PHP valuation, allocation % |
+| `/investments` | `src/app/(app)/investments/page.tsx` | US stocks, PH stocks (PSE) & crypto, PHP valuation, allocation % |
 | `/tools` | `src/app/(app)/tools/page.tsx` | Tools hub; list lives in `src/lib/tools.ts` |
 | `/tools/income-splitter` | `src/app/(app)/tools/income-splitter/page.tsx` | Split an income by % into needs/wants/savings (client-only, nothing saved; math in `lib/income-split.ts`) |
 | `/settings` | `src/app/(app)/settings/page.tsx` | Profile/timezone, FX rates, categories, backups, reset/delete account |
@@ -73,6 +73,12 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
   `lib/crypto-prices.ts` (pure, tested). `refreshCryptoPrices(onlyIfStale)` in `actions/investments.ts`;
   `CryptoAutoRefresh` re-prices Crypto holdings older than 15 min on /investments and /. Lookup is by ticker
   symbol (CoinGecko picks the top-market-cap coin for a symbol); never writes a 0/invalid price.
+- PH stock prices: shared table `"market_quotes_PSEI"` (symbol, quote_date, close_value PHP; read-only for
+  signed-in users). `lib/pse-quotes.ts` (pure, tested) + `refreshPsePrices(auto)`; `PriceAutoRefresh` runs crypto
+  and PSE refreshes on /investments and /. A newer quote replaces the price; a price typed in after the latest
+  quote is kept. `asset_type = 'PH Stock'` is priced in PHP: its `*_usd` price columns hold pesos and
+  `fx_rate_usd_to_php` is pinned to 1 (check constraint); the view's `*_usd` totals are null for it and
+  `quote_currency` says which currency the prices are in. Use `quoteCurrency()` from `lib/constants.ts`.
 - `src/lib/calc.ts` — safe arithmetic evaluator (no `eval`). `src/lib/finance.ts` — KPI + summary math.
 - `src/lib/dates.ts` — ISO-date helpers with UTC math; "today" comes from the profile timezone (default Asia/Manila).
 - `src/lib/database.types.ts` — hand-written DB types in `supabase gen types` shape. **Update it with every migration.**
@@ -95,12 +101,13 @@ valuations are **generated columns**.
 | `recurring_items` | Bill/Subscription/Installment/Income, `frequency`, `next_due_date`, `installments_total/remaining`, status Upcoming/Paid/Postponed |
 | `savings_goals` | target, saved, target date, status Active/Archived/Completed (auto-complete trigger) |
 | `debts_receivables` | `direction` Debt Owed/Receivable; generated `remaining_balance` and `status` Open/Settled |
-| `investments` | ticker, `asset_type` US Stock/Crypto, USD prices, `fx_rate_usd_to_php`, generated PHP valuation + gain/loss |
+| `investments` | ticker, `asset_type` US Stock/Crypto/PH Stock, prices in USD (PHP for PH Stock, rate 1), `fx_rate_usd_to_php`, generated PHP valuation + gain/loss |
+| `market_quotes_PSEI` | Shared PSE closes (no `user_id`): `symbol`, `quote_date`, `close_value`, `currency`; select-only for `authenticated` |
 
 **Views** (all `security_invoker`, so RLS applies): `account_balances` (balance in account currency + PHP,
 utilization), `budget_status` (actual = Paid Expense `amount_php` in month; Near Limit ≥ 80 %, Over Budget > 100 %),
 `savings_goal_progress` (`required_monthly` = remaining ÷ months left incl. current month), `investment_holdings`
-(gain %, allocation %).
+(gain %, allocation %, `quote_currency`).
 
 **RPCs** (`security invoker`): `mark_recurring_paid`, `postpone_recurring`, `log_debt_repayment`,
 `contribute_to_goal`, `ensure_my_profile`. `bootstrap_user` is `security definer` and **not** callable by clients;

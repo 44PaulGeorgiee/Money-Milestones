@@ -74,7 +74,12 @@ export const ACCOUNT_TEMPLATES: AccountTemplate[] = [
 
 export const RECURRING_TYPES: RecurringType[] = ["Bill", "Subscription", "Installment", "Income"];
 export const FREQUENCIES: Frequency[] = ["Weekly", "Biweekly", "Monthly", "Quarterly", "Yearly", "Once"];
-export const ASSET_TYPES: AssetType[] = ["US Stock", "Crypto"];
+export const ASSET_TYPES: AssetType[] = ["US Stock", "PH Stock", "Crypto"];
+
+/** Currency an asset type is priced in. PH stocks (PSE) trade in pesos; the rest in USD. */
+export function quoteCurrency(assetType: AssetType): "PHP" | "USD" {
+  return assetType === "PH Stock" ? "PHP" : "USD";
+}
 export const DEBT_DIRECTIONS: DebtDirection[] = ["Debt Owed", "Receivable"];
 
 /** Budget thresholds; must match the budget_status view. */

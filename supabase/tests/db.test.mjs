@@ -240,3 +240,39 @@ test("deleting the auth user cascades to all owned rows", async () => {
                                    (select count(*) from accounts where user_id = '${U1}')::int as a`);
   assert.deepEqual(r.rows[0], { t: 0, a: 0 });
 });
+
+test("PSE quotes: signed-in users can read, nobody can write; anon has no access", async () => {
+  await db.exec(`insert into public."market_quotes_PSEI" (symbol, quote_date, close_value, currency, source_note)
+    values ('AREIT', '2026-12-19', 32.1, 'PHP', 'test'), ('AREIT', '2026-12-20', 32.5, 'PHP', 'test')`);
+  const latest = await one(U1, `select close_value from "market_quotes_PSEI" where symbol = 'AREIT' order by quote_date desc limit 1`);
+  assert.equal(num(latest.close_value), 32.5);
+  await assert.rejects(as(U1, `insert into "market_quotes_PSEI" (symbol, quote_date, close_value) values ('X', current_date, 1)`), /permission denied/);
+  await assert.rejects(as(U1, `update "market_quotes_PSEI" set close_value = 1`), /permission denied/);
+  await assert.rejects(as(U1, `delete from "market_quotes_PSEI"`), /permission denied/);
+  await assert.rejects(as(null, `select * from "market_quotes_PSEI"`), /permission denied/);
+});
+
+test("PH Stock holdings are valued in pesos (rate pinned to 1) and stay out of USD totals", async () => {
+  await assert.rejects(
+    as(U2, `insert into investments (ticker, asset_type, quantity, avg_buy_price_usd, current_price_usd, fx_rate_usd_to_php)
+      values ('AREIT', 'PH Stock', 100, 30, 32.5, 58.5)`),
+    /investments_ph_stock_in_php/,
+  );
+  await as(U2, `insert into investments (ticker, asset_type, quantity, avg_buy_price_usd, current_price_usd, fx_rate_usd_to_php)
+    values ('AREIT', 'PH Stock', 100, 30, 32.5, 1), ('BTC', 'Crypto', 0.00118, 50000, 47000, 58.5)`);
+  const rows = (await as(U2, "select ticker, quote_currency, cost_basis_php, market_value_php, gain_loss_php, gain_loss_pct, market_value_usd, allocation_pct from investment_holdings order by ticker")).rows;
+  const ar = rows.find((r) => r.ticker === "AREIT");
+  const btc = rows.find((r) => r.ticker === "BTC");
+  assert.equal(ar.quote_currency, "PHP");
+  assert.equal(num(ar.cost_basis_php), 3000);
+  assert.equal(num(ar.market_value_php), 3250);
+  assert.equal(num(ar.gain_loss_php), 250);
+  assert.equal(num(ar.gain_loss_pct), 8.33);
+  assert.equal(ar.market_value_usd, null);
+  assert.equal(btc.quote_currency, "USD");
+  assert.equal(num(btc.market_value_php), 3244.41); // 0.00118 × 47,000 × 58.5
+  assert.equal(num(btc.market_value_usd), 55.46);
+  const alloc = rows.reduce((s, r) => s + num(r.allocation_pct), 0);
+  assert.ok(Math.abs(alloc - 100) <= 0.02, `allocation sums to ${alloc}`);
+  await as(U2, "delete from investments where ticker in ('AREIT', 'BTC')");
+});

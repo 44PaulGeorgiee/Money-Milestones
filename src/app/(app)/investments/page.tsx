@@ -5,8 +5,8 @@ import { ActionButton } from "@/components/action-form";
 import { Dialog } from "@/components/dialog";
 import { InvestmentForm, PriceForm } from "@/components/forms/investment-forms";
 import { Badge, Card, CardTitle, EmptyState, PageHeader, PageSkeleton } from "@/components/ui";
-import { CryptoAutoRefresh } from "@/components/investments/crypto-auto-refresh";
-import { applyUsdRateToHoldings, deleteInvestment, refreshCryptoPrices } from "@/lib/actions/investments";
+import { PriceAutoRefresh } from "@/components/investments/price-auto-refresh";
+import { applyUsdRateToHoldings, deleteInvestment, refreshCryptoPrices, refreshPsePrices } from "@/lib/actions/investments";
 import { coingeckoKey } from "@/lib/coingecko";
 import { COINGECKO_ATTRIBUTION_URL, CRYPTO_STALE_MINUTES, hasStaleCrypto } from "@/lib/crypto-prices";
 import { getProfile, getRefData, requireUser, unwrap } from "@/lib/data";
@@ -65,8 +65,10 @@ async function InvestmentsContent() {
   const value = holdings.reduce((s, h) => s + Number(h.market_value_php), 0);
   const cost = holdings.reduce((s, h) => s + Number(h.cost_basis_php), 0);
   const gain = value - cost;
-  const valueUsd = holdings.reduce((s, h) => s + Number(h.market_value_usd), 0);
+  // Whole portfolio (incl. peso-priced PH stocks) expressed in USD at the Settings rate.
+  const valueUsd = usdRate ? value / usdRate : null;
   const crypto = holdings.filter((h) => h.asset_type === "Crypto");
+  const phStocks = holdings.filter((h) => h.asset_type === "PH Stock");
   const liveCrypto = Boolean(coingeckoKey()) && crypto.length > 0;
   const cryptoStale = liveCrypto && hasStaleCrypto(crypto);
   // Price timestamps in the user's timezone (a UTC date can be a day behind in Manila).
@@ -77,12 +79,16 @@ async function InvestmentsContent() {
       ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
       timeZone: profile?.timezone ?? "Asia/Manila",
     } as const).format(new Date(iso));
-  const staleFx = usdRate !== null && holdings.some((h) => Math.abs(Number(h.fx_rate_usd_to_php) - usdRate) > 0.0001);
+  // PH stocks are priced in pesos (rate 1) and are never re-valued at the USD rate.
+  const staleFx =
+    usdRate !== null &&
+    holdings.some((h) => h.quote_currency === "USD" && Math.abs(Number(h.fx_rate_usd_to_php) - usdRate) > 0.0001);
 
-  const byType = (["US Stock", "Crypto"] as const)
+  const TYPE_LABEL = { "US Stock": "US Stocks", "PH Stock": "PH Stocks", Crypto: "Crypto" } as const;
+  const byType = (["US Stock", "PH Stock", "Crypto"] as const)
     .map((t) => {
       const v = holdings.filter((h) => h.asset_type === t).reduce((s, h) => s + Number(h.market_value_php), 0);
-      return { name: t === "US Stock" ? "US Stocks" : "Crypto", value: v, pct: value > 0 ? (v / value) * 100 : 0 };
+      return { name: TYPE_LABEL[t], value: v, pct: value > 0 ? (v / value) * 100 : 0 };
     })
     .filter((r) => r.value > 0);
 
@@ -90,12 +96,17 @@ async function InvestmentsContent() {
     <>
       <PageHeader
         title="Investments"
-        description="US stocks and crypto, priced in USD and valued in pesos."
+        description="US stocks, PH stocks (PSE) and crypto, all valued in pesos."
         actions={
           <>
             {liveCrypto ? (
               <ActionButton action={refreshCryptoPrices.bind(null, false)} variant="secondary" size="md">
                 <RefreshCw aria-hidden className="size-4" /> Refresh crypto prices
+              </ActionButton>
+            ) : null}
+            {phStocks.length ? (
+              <ActionButton action={refreshPsePrices.bind(null, false)} variant="secondary" size="md">
+                <RefreshCw aria-hidden className="size-4" /> Refresh PSE prices
               </ActionButton>
             ) : null}
             {staleFx ? (
@@ -110,16 +121,19 @@ async function InvestmentsContent() {
         }
       />
 
-      {liveCrypto ? (
+      {liveCrypto || phStocks.length ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          <span>
-            Crypto prices update automatically every {CRYPTO_STALE_MINUTES} minutes. Data provided by{" "}
-            <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noopener noreferrer" className="underline">
-              CoinGecko
-            </a>
-            .
-          </span>
-          <CryptoAutoRefresh stale={cryptoStale} showStatus />
+          {liveCrypto ? (
+            <span>
+              Crypto prices update automatically every {CRYPTO_STALE_MINUTES} minutes. Data provided by{" "}
+              <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noopener noreferrer" className="underline">
+                CoinGecko
+              </a>
+              .
+            </span>
+          ) : null}
+          {phStocks.length ? <span>PH stock prices use the latest close in your PSE quotes table.</span> : null}
+          <PriceAutoRefresh cryptoStale={cryptoStale} pse={phStocks.length > 0} showStatus />
         </div>
       ) : null}
 
@@ -127,7 +141,7 @@ async function InvestmentsContent() {
         <Card>
           <p className="text-xs text-muted">Portfolio value</p>
           <p className="tabular mt-1 text-lg font-semibold">{formatPHP(value)}</p>
-          <p className="tabular text-xs text-muted">{formatMoney(valueUsd, "USD")}</p>
+          {valueUsd !== null ? <p className="tabular text-xs text-muted">≈ {formatMoney(valueUsd, "USD")}</p> : null}
         </Card>
         <Card>
           <p className="text-xs text-muted">Cost basis</p>
@@ -148,7 +162,7 @@ async function InvestmentsContent() {
 
       {holdings.length === 0 ? (
         <EmptyState icon={LineChart} title="No holdings yet">
-          Add US stocks or crypto with your average buy price; update prices anytime.
+          Add US stocks, PH stocks or crypto with your average buy price; update prices anytime.
         </EmptyState>
       ) : (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
@@ -159,7 +173,7 @@ async function InvestmentsContent() {
                 <tr>
                   <th scope="col" className="px-4 py-2 font-medium">Holding</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Qty</th>
-                  <th scope="col" className="px-2 py-2 text-right font-medium">Avg / Price (USD)</th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">Avg / Price</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Value (PHP)</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Gain/Loss</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium">Alloc.</th>
@@ -169,6 +183,7 @@ async function InvestmentsContent() {
               <tbody className="divide-y divide-border">
                 {holdings.map((h) => {
                   const g = Number(h.gain_loss_php);
+                  const qc = h.quote_currency === "PHP" ? "PHP" : "USD";
                   return (
                     <tr key={h.id}>
                       <th scope="row" className="px-4 py-2.5 text-left font-normal">
@@ -177,8 +192,8 @@ async function InvestmentsContent() {
                       </th>
                       <td className="tabular px-2 text-right">{formatNumber(h.quantity, 8)}</td>
                       <td className="tabular px-2 text-right">
-                        <span className="text-muted">{formatMoney(h.avg_buy_price_usd, "USD")}</span>
-                        <span className="block">{formatMoney(h.current_price_usd, "USD")}</span>
+                        <span className="text-muted">{formatMoney(h.avg_buy_price_usd, qc)}</span>
+                        <span className="block">{formatMoney(h.current_price_usd, qc)}</span>
                         <span className="block text-[10px] text-muted">
                           as of{" "}
                           {priceTime(h.price_updated_at, h.asset_type === "Crypto" && liveCrypto)}
@@ -186,7 +201,9 @@ async function InvestmentsContent() {
                       </td>
                       <td className="tabular px-2 text-right">
                         {formatPHP(h.market_value_php)}
-                        <span className="block text-[10px] text-muted">@ ₱{Number(h.fx_rate_usd_to_php).toFixed(2)}</span>
+                        {qc === "USD" ? (
+                          <span className="block text-[10px] text-muted">@ ₱{Number(h.fx_rate_usd_to_php).toFixed(2)}</span>
+                        ) : null}
                       </td>
                       <td className={`tabular px-2 text-right ${g < 0 ? "text-critical" : "text-good"}`}>
                         {formatPHP(g, { signed: true })}
@@ -196,7 +213,7 @@ async function InvestmentsContent() {
                       <td className="px-2">
                         <div className="flex justify-end">
                           <Dialog title={`Update ${h.ticker} price`} trigger={<Tag aria-hidden className="size-3.5" />} triggerLabel="Update price" triggerVariant="ghost" triggerSize="sm">
-                            <PriceForm id={h.id} ticker={h.ticker} current={h.current_price_usd} />
+                            <PriceForm id={h.id} ticker={h.ticker} current={h.current_price_usd} currency={qc} />
                           </Dialog>
                           <Dialog title={`Edit ${h.ticker}`} trigger={<Pencil aria-hidden className="size-3.5" />} triggerLabel="Edit holding" triggerVariant="ghost" triggerSize="sm">
                             <InvestmentForm accounts={accounts} usdRate={usdRate} initial={h} />

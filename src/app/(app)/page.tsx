@@ -23,7 +23,7 @@ import { daysBetween, formatDate, monthLabel, monthStart, nextMonthStart } from 
 import { cardDueInfo, categorySummary, computeKpis, rateMap } from "@/lib/finance";
 import { formatMoney, formatPct, formatPHP } from "@/lib/format";
 import { HEALTH_TONE } from "@/lib/tones";
-import { CryptoAutoRefresh } from "@/components/investments/crypto-auto-refresh";
+import { PriceAutoRefresh } from "@/components/investments/price-auto-refresh";
 import { coingeckoKey } from "@/lib/coingecko";
 import { hasStaleCrypto } from "@/lib/crypto-prices";
 
@@ -104,8 +104,9 @@ async function DashboardContent() {
 
   const rates = rateMap(ref.currencies);
   const holdings = holdingsRes.data ?? [];
-  // Keep Total investments / Net worth current: re-price stale crypto in the background.
+  // Keep Total investments / Net worth current: re-price stale crypto and PH stocks in the background.
   const cryptoStale = Boolean(coingeckoKey()) && hasStaleCrypto(holdings);
+  const hasPse = holdings.some((h) => h.asset_type === "PH Stock");
   const goals = goalsRes.data ?? [];
   if (monthTxRes.error) throw new Error(`Failed to load this month's transactions: ${monthTxRes.error.message}`);
   const monthTx = monthTxRes.data;
@@ -131,7 +132,7 @@ async function DashboardContent() {
 
   return (
     <>
-      <CryptoAutoRefresh stale={cryptoStale} />
+      <PriceAutoRefresh cryptoStale={cryptoStale} pse={hasPse} />
       <PageHeader
         title={greeting}
         description={`${monthLabel(month)} at a glance · amounts in ₱`}

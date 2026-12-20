@@ -25,7 +25,7 @@ export type RecurringStatus = "Upcoming" | "Paid" | "Postponed";
 export type GoalStatus = "Active" | "Archived" | "Completed";
 export type DebtDirection = "Debt Owed" | "Receivable";
 export type DebtStatus = "Open" | "Settled";
-export type AssetType = "US Stock" | "Crypto";
+export type AssetType = "US Stock" | "Crypto" | "PH Stock";
 export type BudgetHealth = "On Track" | "Near Limit" | "Over Budget";
 
 type Timestamps = { created_at: string; updated_at: string };
@@ -251,8 +251,10 @@ export type InvestmentHolding = {
   avg_buy_price_usd: number;
   current_price_usd: number;
   fx_rate_usd_to_php: number;
-  cost_basis_usd: number;
-  market_value_usd: number;
+  /** null for PH stocks */
+  cost_basis_usd: number | null;
+  /** null for PH stocks */
+  market_value_usd: number | null;
   cost_basis_php: number;
   market_value_php: number;
   gain_loss_php: number;
@@ -260,6 +262,18 @@ export type InvestmentHolding = {
   allocation_pct: number;
   price_updated_at: string;
   notes: string | null;
+  /** 'PHP' for PH stocks (prices in the *_usd columns are pesos), else 'USD'. */
+  quote_currency: "PHP" | "USD";
+};
+
+/** Shared PSE price list (no user_id). Signed-in users can read it, nobody writes via the API. */
+export type MarketQuotePsei = {
+  symbol: string;
+  quote_date: string;
+  close_value: number | null;
+  currency: string | null;
+  source_note: string | null;
+  fetched_at: string | null;
 };
 
 // ---- Supabase client schema ------------------------------------------------
@@ -384,6 +398,7 @@ export type Database = {
           | "gain_loss_php"
         >
       >;
+      market_quotes_PSEI: TableDef<MarketQuotePsei, MarketQuotePsei>;
     };
     Views: {
       account_balances: ViewDef<AccountBalance>;
