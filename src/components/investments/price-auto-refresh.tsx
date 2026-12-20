@@ -3,25 +3,21 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { refreshCryptoPrices, refreshPsePrices } from "@/lib/actions/investments";
-import { fetchLatestRates } from "@/lib/actions/settings";
 
 /**
  * Background price refresh on page load, once per page view:
  * - crypto from CoinGecko when the server says a price is stale (> 15 min);
  * - PH stocks from the "market_quotes_PSEI" table whenever there are any
- *   (a cheap database read; it only writes when a newer quote exists);
- * - FX rates from the rate API when the display currency's rate is stale.
+ *   (a cheap database read; it only writes when a newer quote exists).
  * The page re-renders only when a price actually changed.
  */
 export function PriceAutoRefresh({
   cryptoStale,
   pse,
-  fxStale = false,
   showStatus = false,
 }: {
   cryptoStale: boolean;
   pse: boolean;
-  fxStale?: boolean;
   showStatus?: boolean;
 }) {
   const router = useRouter();
@@ -31,14 +27,13 @@ export function PriceAutoRefresh({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if ((!cryptoStale && !pse && !fxStale) || started.current) return;
+    if ((!cryptoStale && !pse) || started.current) return;
     started.current = true;
     startTransition(async () => {
-      if (cryptoStale || fxStale) setStatus("updating");
+      if (cryptoStale) setStatus("updating");
       const results = await Promise.all([
         cryptoStale ? refreshCryptoPrices(true) : null,
         pse ? refreshPsePrices(true) : null,
-        fxStale ? fetchLatestRates() : null,
       ]);
       const failed = results.find((r) => r && !r.ok);
       const changed = results.some((r) => r?.ok && r.message);
@@ -50,7 +45,7 @@ export function PriceAutoRefresh({
         setStatus(changed ? "done" : "idle");
       }
     });
-  }, [cryptoStale, pse, fxStale, router]);
+  }, [cryptoStale, pse, router]);
 
   if (!showStatus || status === "idle") return null;
   return (
