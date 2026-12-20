@@ -32,14 +32,14 @@ export async function saveInvestment(_prev: ActionResult | null, fd: FormData): 
     const id = uuid(fd, "id");
     const ticker = (str(fd, "ticker", { required: true, max: 15, label: "Ticker" }) ?? "").toUpperCase();
     if (!/^[A-Z0-9.-]{1,15}$/.test(ticker)) throw new FieldError("Ticker may only contain letters, digits, . and -");
-    const fx = num(fd, "fx_rate_usd_to_php", { positive: true, label: "USD→PHP rate" }) ?? (await usdRate(supabase));
+    const fx = num(fd, "fx_rate_usd_to_php", { positive: true, label: "USD→PHP rate", decimals: 6 }) ?? (await usdRate(supabase));
     if (!fx) throw new FieldError("Set a USD rate in Settings → Currencies or enter one here");
-    const quantity = num(fd, "quantity", { required: true, min: 0, label: "Quantity" })!;
-    const avg = num(fd, "avg_buy_price_usd", { required: true, min: 0, label: "Average buy price" })!;
+    const quantity = num(fd, "quantity", { required: true, min: 0, label: "Quantity", decimals: 8 })!;
+    const avg = num(fd, "avg_buy_price_usd", { required: true, min: 0, label: "Average buy price", decimals: 6 })!;
     const assetType = oneOf<AssetType>(fd, "asset_type", ASSET_TYPES);
 
     // Crypto with no price typed in: use the live CoinGecko price when available.
-    let currentPrice = num(fd, "current_price_usd", { min: 0, label: "Current price" });
+    let currentPrice = num(fd, "current_price_usd", { min: 0, label: "Current price", decimals: 6 });
     if (currentPrice === null && assetType === "Crypto") {
       try {
         currentPrice = (await fetchCryptoPricesUsd([ticker])).prices[ticker] ?? null;
@@ -102,7 +102,7 @@ export async function updatePrice(_prev: ActionResult | null, fd: FormData): Pro
     const { error } = await supabase
       .from("investments")
       .update({
-        current_price_usd: num(fd, "current_price_usd", { required: true, min: 0, label: "Price" })!,
+        current_price_usd: num(fd, "current_price_usd", { required: true, min: 0, label: "Price", decimals: 6 })!,
         price_updated_at: new Date().toISOString(),
       })
       .eq("id", uuid(fd, "id", { required: true })!);

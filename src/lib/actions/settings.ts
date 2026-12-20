@@ -31,7 +31,7 @@ export async function saveCurrency(_prev: ActionResult | null, fd: FormData): Pr
         code,
         name: str(fd, "name", { required: true, max: 60, label: "Name" })!,
         symbol: str(fd, "symbol", { max: 5 }) ?? "",
-        fx_rate_to_php: num(fd, "fx_rate_to_php", { required: true, positive: true, label: "Rate" })!,
+        fx_rate_to_php: num(fd, "fx_rate_to_php", { required: true, positive: true, label: "Rate", decimals: 6 })!,
       },
       { onConflict: "user_id,code" },
     );

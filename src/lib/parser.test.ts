@@ -133,3 +133,11 @@ test("calculator evaluates safely", () => {
   assert.equal(evaluateExpression("alert(1)"), null);
   assert.equal(evaluateExpression("2++"), null);
 });
+
+test("evaluateExpression keeps the requested decimals (crypto quantities)", () => {
+  assert.equal(evaluateExpression("0.00118"), 0); // default: 2 decimals (money)
+  assert.equal(evaluateExpression("0.00118", 8), 0.00118);
+  assert.equal(evaluateExpression("0.123456789", 8), 0.12345679);
+  assert.equal(evaluateExpression("58.512345", 6), 58.512345);
+  assert.equal(evaluateExpression("1,250.50", 8), 1250.5);
+});

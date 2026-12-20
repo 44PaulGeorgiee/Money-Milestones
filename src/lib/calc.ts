@@ -40,7 +40,7 @@ function tokenize(input: string): Token[] | null {
 }
 
 /** Recursive-descent parser: expr := term (('+'|'-') term)* ; term := factor (('*'|'/') factor)* */
-export function evaluateExpression(input: string): number | null {
+export function evaluateExpression(input: string, decimals = 2): number | null {
   if (!input || !input.trim()) return null;
   const tokens = tokenize(input);
   if (!tokens || tokens.length === 0) return null;
@@ -113,7 +113,8 @@ export function evaluateExpression(input: string): number | null {
 
   const result = expr();
   if (result === null || pos !== tokens.length || !Number.isFinite(result)) return null;
-  return Math.round((result + Number.EPSILON) * 100) / 100;
+  const f = 10 ** decimals;
+  return Math.round((result + Number.EPSILON) * f) / f;
 }
 
 /** True when the string contains an operator (so the UI can show a preview). */

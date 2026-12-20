@@ -27,11 +27,11 @@ export function str(fd: FormData, key: string, opts: { required?: boolean; max?:
 export function num(
   fd: FormData,
   key: string,
-  opts: { required?: boolean; min?: number; max?: number; positive?: boolean; label?: string; integer?: boolean } = {},
+  opts: { required?: boolean; min?: number; max?: number; positive?: boolean; label?: string; integer?: boolean; decimals?: number } = {},
 ) {
   const raw = str(fd, key, { required: opts.required, label: opts.label });
   if (raw === null) return null;
-  const value = evaluateExpression(raw);
+  const value = evaluateExpression(raw, opts.decimals);
   const label = opts.label ?? key;
   if (value === null) throw new FieldError(`${label} must be a number`);
   if (opts.positive && value <= 0) throw new FieldError(`${label} must be greater than zero`);

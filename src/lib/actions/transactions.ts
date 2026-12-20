@@ -43,7 +43,7 @@ export async function saveTransaction(_prev: ActionResult | null, fd: FormData):
       }
     }
 
-    let fxRate = num(fd, "fx_rate_used", { positive: true, label: "FX rate" });
+    let fxRate = num(fd, "fx_rate_used", { positive: true, label: "FX rate", decimals: 6 });
     if (currency === "PHP") fxRate = 1;
     if (fxRate === null) {
       const { data: cur } = await supabase

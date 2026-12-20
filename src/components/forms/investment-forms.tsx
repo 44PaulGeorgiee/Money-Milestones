@@ -35,13 +35,29 @@ export function InvestmentForm({
 }) {
   const [qty, setQty] = useState(initial ? String(initial.quantity) : "");
   const [price, setPrice] = useState(initial ? String(initial.current_price_usd) : "");
+  const [avg, setAvg] = useState(initial ? String(initial.avg_buy_price_usd) : "");
+  const [paid, setPaid] = useState("");
   const [fx, setFx] = useState(String(initial?.fx_rate_usd_to_php ?? usdRate ?? ""));
   const [logBuy, setLogBuy] = useState(false);
   const p = initial?.id ?? "new";
-  const q = evaluateExpression(qty);
-  const pr = evaluateExpression(price);
-  const r = evaluateExpression(fx);
-  const valuePhp = q !== null && pr !== null && r !== null ? q * pr * r : null;
+  // Same precision the server and the database keep: quantity 8 decimals, prices and rates 6.
+  const q = evaluateExpression(qty, 8);
+  const pr = evaluateExpression(price, 6);
+  const r = evaluateExpression(fx, 6);
+  const a = evaluateExpression(avg, 6);
+  const valuePhp = q !== null && r !== null && (pr ?? a) !== null ? q * (pr ?? a)! * r : null;
+  const costPhp = q !== null && a !== null && r !== null ? q * a * r : null;
+
+  // "Total paid (₱)" fills in the average buy price: total ÷ quantity ÷ USD rate.
+  // Re-run whenever total, quantity or rate changes, in whatever order they're typed.
+  function fillAvg(paidText: string, qtyText: string, fxText: string) {
+    const total = evaluateExpression(paidText);
+    const quantity = evaluateExpression(qtyText, 8);
+    const rate = evaluateExpression(fxText, 6);
+    if (total !== null && total > 0 && quantity !== null && quantity > 0 && rate !== null && rate > 0) {
+      setAvg(String(Math.round((total / quantity / rate) * 1e6) / 1e6));
+    }
+  }
 
   return (
     <ActionForm action={saveInvestment}>
@@ -70,16 +86,41 @@ export function InvestmentForm({
           <Input id={`${p}-name`} name="name" defaultValue={initial?.name ?? ""} maxLength={100} />
         </Field>
         <Field label="Quantity" htmlFor={`${p}-qty`}>
-          <Input id={`${p}-qty`} name="quantity" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} required />
+          <Input id={`${p}-qty`} name="quantity" inputMode="decimal" value={qty}
+            onChange={(e) => {
+              setQty(e.target.value);
+              fillAvg(paid, e.target.value, fx);
+            }} required />
         </Field>
         <Field label="Avg buy price (USD)" htmlFor={`${p}-avg`}>
-          <Input id={`${p}-avg`} name="avg_buy_price_usd" inputMode="decimal" defaultValue={initial?.avg_buy_price_usd ?? ""} required />
+          <Input id={`${p}-avg`} name="avg_buy_price_usd" inputMode="decimal" value={avg} onChange={(e) => setAvg(e.target.value)} required />
+        </Field>
+        <Field
+          label="Total paid (₱, optional)"
+          htmlFor={`${p}-paid`}
+          hint="Fills in the avg buy price from quantity and USD rate"
+          className="col-span-2"
+        >
+          <Input
+            id={`${p}-paid`}
+            inputMode="decimal"
+            placeholder="e.g. 3,797"
+            value={paid}
+            onChange={(e) => {
+              setPaid(e.target.value);
+              fillAvg(e.target.value, qty, fx);
+            }}
+          />
         </Field>
         <Field label="Current price (USD)" htmlFor={`${p}-price`} hint="Blank = same as buy price">
           <Input id={`${p}-price`} name="current_price_usd" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         </Field>
         <Field label="USD → PHP rate" htmlFor={`${p}-fx`}>
-          <Input id={`${p}-fx`} name="fx_rate_usd_to_php" inputMode="decimal" value={fx} onChange={(e) => setFx(e.target.value)} />
+          <Input id={`${p}-fx`} name="fx_rate_usd_to_php" inputMode="decimal" value={fx}
+            onChange={(e) => {
+              setFx(e.target.value);
+              fillAvg(paid, qty, e.target.value);
+            }} />
         </Field>
         <Field label="Held in (optional)" htmlFor={`${p}-acct`} className="col-span-2">
           <Select id={`${p}-acct`} name="account_id" defaultValue={initial?.account_id ?? ""}>
@@ -92,9 +133,19 @@ export function InvestmentForm({
           </Select>
         </Field>
       </div>
-      {valuePhp !== null ? (
+      {valuePhp !== null || costPhp !== null ? (
         <p className="tabular text-sm text-muted">
-          Market value ≈ <strong className="text-text">{formatMoney(valuePhp)}</strong>
+          {costPhp !== null ? (
+            <>
+              Cost ≈ <strong className="text-text">{formatMoney(costPhp)}</strong>
+            </>
+          ) : null}
+          {costPhp !== null && valuePhp !== null ? " · " : null}
+          {valuePhp !== null ? (
+            <>
+              Market value ≈ <strong className="text-text">{formatMoney(valuePhp)}</strong>
+            </>
+          ) : null}
         </p>
       ) : null}
       {!initial ? (
