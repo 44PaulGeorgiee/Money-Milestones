@@ -14,14 +14,18 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { QuickAddButton } from "@/components/quick-add/quick-add-button";
 import { BudgetVsActualChart } from "@/components/dashboard/budget-chart";
 import { buttonClass, Card, CardTitle, cx, EmptyState, PageHeader, PageSkeleton, ProgressBar, StatusPill } from "@/components/ui";
-import { getProfile, getRefData, getToday, requireUser } from "@/lib/data";
+import { getDisplay, getProfile, getRefData, getToday, requireUser } from "@/lib/data";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import type { BudgetStatusRow } from "@/lib/database.types";
-import { daysBetween, formatDate, monthLabel, monthStart, nextMonthStart } from "@/lib/dates";
+import { formatAsOf } from "@/components/as-of";
+import { daysBetween, formatDate, monthLabel, monthStart, nextMonthStart, nowMs } from "@/lib/dates";
+import { ratesNeedRefresh } from "@/lib/net-worth";
 import { cardDueInfo, categorySummary, computeKpis, rateMap } from "@/lib/finance";
-import { formatMoney, formatPct, formatPHP } from "@/lib/format";
+import { formatMoney, formatPct } from "@/lib/format";
+import { revalueHoldings } from "@/lib/display";
 import { HEALTH_TONE } from "@/lib/tones";
 import { PriceAutoRefresh } from "@/components/investments/price-auto-refresh";
 import { coingeckoKey } from "@/lib/coingecko";
@@ -86,12 +90,12 @@ function Kpi({
 
 async function DashboardContent() {
   const { supabase } = await requireUser();
-  const [ref, today, profile] = await Promise.all([getRefData(), getToday(), getProfile()]);
+  const [ref, today, profile, d] = await Promise.all([getRefData(), getToday(), getProfile(), getDisplay()]);
   const month = monthStart(today);
   const next = nextMonthStart(today);
 
   const [holdingsRes, debtsRes, goalsRes, monthTxRes, budgetsRes, upcomingRes, recentRes] = await Promise.all([
-    supabase.from("investment_holdings").select("market_value_php, gain_loss_php, asset_type, price_updated_at"),
+    supabase.from("investment_holdings").select("quantity, current_price_usd, avg_buy_price_usd, cost_basis_php, fx_rate_usd_to_php, quote_currency, market_value_php, gain_loss_php, asset_type, price_updated_at"),
     supabase.from("debts_receivables").select("direction, remaining_balance, currency_code").eq("status", "Open"),
     supabase.from("savings_goal_progress").select("status, current_saved, target_amount, required_monthly"),
     fetchAll((a, b) =>
@@ -103,7 +107,8 @@ async function DashboardContent() {
   ]);
 
   const rates = rateMap(ref.currencies);
-  const holdings = holdingsRes.data ?? [];
+  // Valued at today's USD rate, whether or not the database view is up to date.
+  const holdings = revalueHoldings(holdingsRes.data ?? [], Number(ref.currencies.find((c) => c.code === "USD")?.fx_rate_to_php) || null);
   // Keep Total investments / Net worth current: re-price stale crypto and PH stocks in the background.
   const cryptoStale = Boolean(coingeckoKey()) && hasStaleCrypto(holdings);
   const hasPse = holdings.some((h) => h.asset_type === "PH Stock");
@@ -121,6 +126,25 @@ async function DashboardContent() {
     rates,
   });
   const invGain = holdings.reduce((s, h) => s + Number(h.gain_loss_php), 0);
+
+  // "As of" for net worth: the oldest price or rate that feeds it, and how many are stale.
+  const now = nowMs();
+  const tz = profile?.timezone ?? "Asia/Manila";
+  const usedCodes = new Set<string>(
+    ref.accounts.filter((a) => !a.is_archived && Number(a.balance) !== 0).map((a) => a.currency_code),
+  );
+  for (const d of debtsRes.data ?? []) usedCodes.add(d.currency_code);
+  if (holdings.some((h) => h.asset_type !== "PH Stock")) usedCodes.add("USD");
+  usedCodes.delete("PHP");
+  const usedRates = ref.currencies
+    .filter((c) => usedCodes.has(c.code))
+    .map((c) => ({ ...c, fx_rate_to_php: Number(c.fx_rate_to_php), rate_as_of: c.rate_as_of ?? c.updated_at, rate_source: c.rate_source ?? ("manual" as const) }));
+  const fxStale = ratesNeedRefresh(usedRates, usedCodes, now);
+  const stamps = [...usedRates.map((r) => r.rate_as_of), ...holdings.map((h) => h.price_updated_at)].filter((x) => Number.isFinite(Date.parse(x)));
+  const oldestStamp = stamps.length ? stamps.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)) : null;
+  const netWorthSub = oldestStamp
+    ? `as of ${formatAsOf(oldestStamp, tz)} · breakdown`
+    : "All in ₱ · breakdown";
   const categories = categorySummary(monthTx, ref.categories);
   const topCategories = categories.slice(0, 7);
   const categoryIcon = new Map(ref.categories.map((c) => [c.id, c.icon]));
@@ -132,33 +156,38 @@ async function DashboardContent() {
 
   return (
     <>
-      <PriceAutoRefresh cryptoStale={cryptoStale} pse={hasPse} />
+      <PriceAutoRefresh cryptoStale={cryptoStale} pse={hasPse} fxStale={fxStale} />
       <PageHeader
         title={greeting}
         description={`${monthLabel(month)} at a glance · amounts in ₱`}
         actions={
-          <Link href="/transactions#add" className={buttonClass("primary")}>
-            Log transaction
-          </Link>
+          <QuickAddButton className={buttonClass("primary")}>Log transaction</QuickAddButton>
         }
       />
 
       <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Total assets" value={formatPHP(kpis.totalAssets)} icon={Landmark} sub="Wallets + investments + receivables" href="/wallets" />
-        <Kpi label="Total liabilities" value={formatPHP(kpis.totalLiabilities)} icon={CreditCard} sub="Cards + debts owed" tone={kpis.totalLiabilities > 0 ? "critical" : undefined} href="/debts" />
-        <Kpi label="Net worth" value={formatPHP(kpis.netWorth)} icon={Scale} tone={kpis.netWorth < 0 ? "critical" : undefined} />
+        <Kpi label="Total assets" value={d.money(kpis.totalAssets)} icon={Landmark} sub="Wallets + investments + receivables" href="/wallets" />
+        <Kpi label="Total liabilities" value={d.money(kpis.totalLiabilities)} icon={CreditCard} sub="Cards + debts owed" tone={kpis.totalLiabilities > 0 ? "critical" : undefined} href="/debts" />
+        <Kpi
+          label="Net worth"
+          value={d.money(kpis.netWorth)}
+          icon={Scale}
+          tone={kpis.netWorth < 0 ? "critical" : undefined}
+          sub={netWorthSub}
+          href="/net-worth"
+        />
         <Kpi
           label="Total investments"
-          value={formatPHP(kpis.totalInvestments)}
+          value={d.money(kpis.totalInvestments)}
           icon={LineChart}
-          sub={holdings.length ? `${formatPHP(invGain, { signed: true })} unrealized` : "No holdings yet"}
+          sub={holdings.length ? `${d.money(invGain, { signed: true })} unrealized` : "No holdings yet"}
           href="/investments"
         />
-        <Kpi label="Monthly income" value={formatPHP(kpis.monthlyIncome)} icon={ArrowDownCircle} tone="good" sub="Paid this month" href="/transactions?type=Income" />
-        <Kpi label="Monthly expenses" value={formatPHP(kpis.monthlyExpenses)} icon={ArrowUpCircle} sub="Paid this month" href="/transactions?type=Expense" />
+        <Kpi label="Monthly income" value={d.money(kpis.monthlyIncome)} icon={ArrowDownCircle} tone="good" sub="Paid this month" href="/transactions?type=Income" />
+        <Kpi label="Monthly expenses" value={d.money(kpis.monthlyExpenses)} icon={ArrowUpCircle} sub="Paid this month" href="/transactions?type=Expense" />
         <Kpi
           label="Net cashflow"
-          value={formatPHP(kpis.monthlyNet, { signed: true })}
+          value={d.money(kpis.monthlyNet, { signed: true })}
           icon={TrendingUp}
           tone={kpis.monthlyNet < 0 ? "critical" : kpis.monthlyNet > 0 ? "good" : undefined}
           sub={kpis.monthlyIncome > 0 ? `${formatPct((kpis.monthlyNet / kpis.monthlyIncome) * 100, 0)} savings rate` : undefined}
@@ -167,7 +196,7 @@ async function DashboardContent() {
           label="Savings goals"
           value={kpis.goalsProgressPct === null ? "—" : formatPct(kpis.goalsProgressPct)}
           icon={Target}
-          sub={kpis.goalsTarget ? `${formatPHP(kpis.goalsSaved, { compact: true })} of ${formatPHP(kpis.goalsTarget, { compact: true })}` : "No goals yet"}
+          sub={kpis.goalsTarget ? `${d.money(kpis.goalsSaved, { compact: true })} of ${d.money(kpis.goalsTarget, { compact: true })}` : "No goals yet"}
           href="/goals"
         />
       </section>
@@ -208,7 +237,7 @@ async function DashboardContent() {
         </Card>
 
         <Card>
-          <CardTitle action={<span className="tabular text-xs text-muted">{formatPHP(kpis.monthlyExpenses)}</span>}>
+          <CardTitle action={<span className="tabular text-xs text-muted">{d.money(kpis.monthlyExpenses)}</span>}>
             Spending by category
           </CardTitle>
           {topCategories.length ? (
@@ -222,7 +251,7 @@ async function DashboardContent() {
                         {c.name}
                       </span>
                       <span className="tabular shrink-0">
-                        {formatPHP(c.amount)} <span className="text-xs text-muted">{formatPct(c.pct, 0)}</span>
+                        {d.money(c.amount)} <span className="text-xs text-muted">{formatPct(c.pct, 0)}</span>
                       </span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-surface-2" aria-hidden>
@@ -255,7 +284,7 @@ async function DashboardContent() {
                     {a.name}
                   </span>
                   <span className="flex items-center gap-2">
-                    <span className="tabular">{formatPHP(-Number(a.balance_php))}</span>
+                    <span className="tabular">{d.money(-Number(a.balance_php))}</span>
                     <StatusPill tone={due!.daysUntil <= 3 ? "critical" : "warning"}>
                       Due {due!.daysUntil === 0 ? "today" : `in ${due!.daysUntil}d`}
                     </StatusPill>
@@ -330,9 +359,7 @@ async function DashboardContent() {
             </ul>
           ) : (
             <EmptyState icon={Banknote} title="No transactions yet">
-              <Link href="/transactions#add" className="text-brand hover:underline">
-                Log your first one
-              </Link>
+              <QuickAddButton className="text-brand hover:underline">Log your first one</QuickAddButton>
               .
             </EmptyState>
           )}
@@ -341,7 +368,7 @@ async function DashboardContent() {
               <p className="mb-1.5 text-xs text-muted">
                 Monthly set-aside for active goals:{" "}
                 <strong className="tabular text-text">
-                  {formatPHP(goals.filter((g) => g.status === "Active").reduce((s, g) => s + Number(g.required_monthly ?? 0), 0))}
+                  {d.money(goals.filter((g) => g.status === "Active").reduce((s, g) => s + Number(g.required_monthly ?? 0), 0))}
                 </strong>
               </p>
               <ProgressBar value={kpis.goalsProgressPct ?? 0} label="Savings goals progress" />

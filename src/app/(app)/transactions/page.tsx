@@ -1,4 +1,4 @@
-import { ArrowRight, Download, Inbox, Search } from "lucide-react";
+import { ArrowRight, ChevronDown, Download, Inbox, Search } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,9 +7,11 @@ import {
   Badge,
   buttonClass,
   Card,
+  cx,
   EmptyState,
   Field,
   Input,
+  inputClass,
   PageHeader,
   PageSkeleton,
   Select,
@@ -22,7 +24,8 @@ import type { Transaction } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatPHP } from "@/lib/format";
 import type { PagePropsWithSearch, SearchParams } from "@/lib/page-props";
-import { applyTxFilters, filtersToQuery, parseTxFilters } from "@/lib/tx-filters";
+import { MONEY_DRILL_TEXT } from "@/lib/money-milestones";
+import { applyTxFilters, categoryToken, filtersToQuery, parseTxFilters } from "@/lib/tx-filters";
 import { toTxRef } from "@/lib/tx-ref";
 
 export const metadata: Metadata = { title: "Transactions" };
@@ -77,14 +80,54 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
     groups.set(tx.tx_date, g);
   }
   const hasFilters = Boolean(
-    filters.q || filters.type || filters.status || filters.account || filters.category || filters.from || filters.to,
+    filters.q ||
+      filters.type ||
+      filters.types?.length ||
+      filters.status ||
+      filters.account ||
+      filters.category ||
+      filters.categories?.length ||
+      filters.subcategories?.length ||
+      filters.from ||
+      filters.to,
   );
+  // Opened from a Savings MONEY milestone: say what this list explains.
+  const milestone = filters.ctx ? MONEY_DRILL_TEXT[filters.ctx.slice(6) as keyof typeof MONEY_DRILL_TEXT] : undefined;
+  const catNames = [...(filters.categories ?? []), ...(filters.category && filters.category !== "none" ? [filters.category] : [])]
+    .map((id) => category.get(id)?.name)
+    .filter(Boolean);
+  const subNames = (filters.subcategories ?? []).map((id) => subcategory.get(id)).filter(Boolean);
+  const selectedTypes = filters.types ?? (filters.type ? [filters.type] : []);
+  // Several categories/subcategories at once (e.g. Your terms' recurring income) show as one Category choice.
+  const groupToken = filters.category ? "" : categoryToken(filters.categories, filters.subcategories);
+  const groupLabel = `${milestone ? "Recurring income" : "Selected"}: ${[...catNames, ...subNames].join(", ")}`;
   const exportQuery = filtersToQuery({ ...filters, page: 1 });
   const sep = exportQuery ? "&" : "?";
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="order-2 min-w-0 space-y-4 xl:order-1">
+        {milestone ? (
+          <Card role="note" className="border-brand/40 bg-brand/5">
+            <p className="text-sm font-semibold">{milestone.title}</p>
+            <p className="mt-1 text-xs text-muted">{milestone.body}</p>
+            <p className="mt-2 text-xs">
+              <span className="text-muted">Showing: </span>
+              {(filters.types ?? (filters.type ? [filters.type] : [])).join(" + ") || "All types"}
+              {filters.status ? ` · ${filters.status}` : ""}
+              {filters.from || filters.to ? ` · ${formatDate(filters.from, { withYear: true })} – ${formatDate(filters.to, { withYear: true })}` : ""}
+              {catNames.length || subNames.length ? ` · ${[...catNames, ...subNames].join(", ")}` : ""}
+            </p>
+            <p className="mt-2 flex flex-wrap gap-2">
+              <Link href="/goals" className={buttonClass("secondary", "sm")}>
+                Back to Savings
+              </Link>
+              <Link href="/transactions" className={buttonClass("ghost", "sm")}>
+                Clear
+              </Link>
+            </p>
+          </Card>
+        ) : null}
         <Card>
           <form method="get" className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="search">
             <Field label="Search" htmlFor="q" className="col-span-2">
@@ -93,13 +136,23 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
                 <Input id="q" name="q" defaultValue={filters.q} placeholder="Description or notes" className="pl-9" />
               </div>
             </Field>
-            <Field label="Type" htmlFor="type">
-              <Select id="type" name="type" defaultValue={filters.type ?? ""}>
-                <option value="">All types</option>
-                {TX_TYPES.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </Select>
+            <Field label="Type">
+              {/* Several types can be on at once (a MONEY milestone opens Income + Expense). */}
+              <details className="group relative">
+                <summary className={cx(inputClass, "cursor-pointer list-none truncate pr-8")}>
+                  {selectedTypes.length ? selectedTypes.join(" + ") : "All types"}
+                  <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted" />
+                </summary>
+                <fieldset className="absolute z-20 mt-1 grid w-56 gap-1 rounded-xl border border-border bg-surface p-2 shadow-lg">
+                  <legend className="sr-only">Transaction types</legend>
+                  {TX_TYPES.map((t) => (
+                    <label key={t} className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-surface-2">
+                      <input type="checkbox" name="type" value={t} defaultChecked={selectedTypes.includes(t)} />
+                      {t}
+                    </label>
+                  ))}
+                </fieldset>
+              </details>
             </Field>
             <Field label="Status" htmlFor="status">
               <Select id="status" name="status" defaultValue={filters.status ?? ""}>
@@ -120,8 +173,9 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
               </Select>
             </Field>
             <Field label="Category" htmlFor="category">
-              <Select id="category" name="category" defaultValue={filters.category ?? ""}>
+              <Select id="category" name="category" defaultValue={filters.category ?? (groupToken || "")}>
                 <option value="">All categories</option>
+                {groupToken ? <option value={groupToken}>{groupLabel}</option> : null}
                 <option value="none">Uncategorized</option>
                 {ref.categories.map((c) => (
                   <option key={c.id} value={c.id}>

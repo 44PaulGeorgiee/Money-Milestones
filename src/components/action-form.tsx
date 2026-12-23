@@ -10,6 +10,7 @@ import {
   useRef,
   useTransition,
   type FormEvent,
+  type RefObject,
   type ReactNode,
 } from "react";
 import { useFormStatus } from "react-dom";
@@ -19,6 +20,28 @@ import { useToast } from "./toast";
 import { Button, cx } from "./ui";
 
 type FormAction = (prev: ActionResult | null, fd: FormData) => Promise<ActionResult>;
+
+const OFFLINE_MESSAGE = "Couldn't reach Tarsi. Check your connection and try again. Nothing you typed was lost.";
+
+/** Next.js redirect / notFound signals must keep propagating. */
+function isNavigationSignal(e: unknown) {
+  return Boolean(e && typeof e === "object" && "digest" in e && /^NEXT_/.test(String((e as { digest: unknown }).digest)));
+}
+
+/**
+ * Runs a Server Action and turns a thrown error (offline, server restarted,
+ * deploy in progress) into a normal failed result, so the form shows a message
+ * instead of the page falling over to the error boundary.
+ */
+export async function safeAction(call: () => Promise<ActionResult>): Promise<ActionResult> {
+  try {
+    return await call();
+  } catch (e) {
+    if (isNavigationSignal(e)) throw e;
+    console.error(e);
+    return { ok: false, error: OFFLINE_MESSAGE, at: Date.now() };
+  }
+}
 
 /** Pending state of the enclosing ActionForm (useFormStatus can't see manual dispatches). */
 const PendingContext = createContext(false);
@@ -39,6 +62,8 @@ export function ActionForm({
   onSuccess,
   resetOnSuccess = false,
   keepOpen = false,
+  quiet = false,
+  formRef: externalRef,
 }: {
   action: FormAction;
   children: ReactNode;
@@ -46,23 +71,30 @@ export function ActionForm({
   onSuccess?: (result: ActionResult) => void;
   resetOnSuccess?: boolean;
   keepOpen?: boolean;
+  /** Skip the success toast (the caller shows its own, e.g. with Undo). */
+  quiet?: boolean;
+  formRef?: RefObject<HTMLFormElement | null>;
 }) {
-  const [state, formAction, pending] = useActionState(action, null);
+  const [state, formAction, pending] = useActionState(
+    (prev: ActionResult | null, fd: FormData) => safeAction(() => action(prev, fd)),
+    null,
+  );
   const dialog = useDialog();
   const { notify } = useToast();
-  const formRef = useRef<HTMLFormElement>(null);
+  const ownRef = useRef<HTMLFormElement>(null);
+  const formRef = externalRef ?? ownRef;
   const handled = useRef<number | null>(null);
 
   useEffect(() => {
     if (!state || handled.current === state.at) return;
     handled.current = state.at;
     if (state.ok) {
-      if (state.message) notify(state.message);
+      if (state.message && !quiet) notify(state.message);
       if (resetOnSuccess) formRef.current?.reset();
       onSuccess?.(state);
       if (!keepOpen) dialog?.close();
     }
-  }, [state, notify, dialog, onSuccess, resetOnSuccess, keepOpen]);
+  }, [state, notify, dialog, onSuccess, resetOnSuccess, keepOpen, quiet, formRef]);
 
   // Blocks a second submit while one is in flight (double-click / Enter twice),
   // which would otherwise queue a duplicate transaction or payment.
@@ -149,7 +181,7 @@ export function ActionButton({
       onClick={() => {
         if (confirm && !window.confirm(confirm)) return;
         startTransition(async () => {
-          const result = await action();
+          const result = await safeAction(action);
           if (result.ok) {
             if (result.message) notify(result.message);
           } else notify(result.error, "error");

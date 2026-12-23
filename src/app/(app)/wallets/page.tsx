@@ -18,7 +18,7 @@ import {
 } from "@/components/ui";
 import { deleteAccount, setAccountArchived } from "@/lib/actions/accounts";
 import { ACCOUNT_TYPES } from "@/lib/constants";
-import { getRefData, getToday } from "@/lib/data";
+import { getDisplay, getRefData, getToday } from "@/lib/data";
 import type { AccountBalance } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { cardDueInfo } from "@/lib/finance";
@@ -137,7 +137,7 @@ function AccountCard({ a, today, currencies }: { a: AccountBalance; today: strin
 }
 
 async function WalletsContent() {
-  const [{ accounts, currencies }, today] = await Promise.all([getRefData(), getToday()]);
+  const [{ accounts, currencies }, today, d] = await Promise.all([getRefData(), getToday(), getDisplay()]);
   const currencyCodes = currencies.map((c) => c.code);
   const active = accounts.filter((a) => !a.is_archived);
   const archived = accounts.filter((a) => a.is_archived);
@@ -163,11 +163,11 @@ async function WalletsContent() {
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card>
           <p className="text-xs text-muted">Money on hand</p>
-          <p className="tabular mt-1 text-xl font-semibold">{formatPHP(cash)}</p>
+          <p className="tabular mt-1 text-xl font-semibold">{d.money(cash)}</p>
         </Card>
         <Card>
           <p className="text-xs text-muted">Owed on cards & negative balances</p>
-          <p className="tabular mt-1 text-xl font-semibold text-critical">{formatPHP(owed)}</p>
+          <p className="tabular mt-1 text-xl font-semibold text-critical">{d.money(owed)}</p>
         </Card>
         <Card>
           <p className="text-xs text-muted">Overall card utilization</p>
@@ -194,7 +194,7 @@ async function WalletsContent() {
                     {type === "Credit Card" ? <CreditCard aria-hidden className="size-4" /> : null}
                     {GROUP_LABEL[type]}
                   </h2>
-                  <span className={`tabular text-sm ${total < 0 ? "text-critical" : "text-muted"}`}>{formatPHP(total)}</span>
+                  <span className={`tabular text-sm ${total < 0 ? "text-critical" : "text-muted"}`}>{d.money(total)}</span>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {list.map((a) => (

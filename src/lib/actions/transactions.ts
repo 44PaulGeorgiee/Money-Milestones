@@ -74,13 +74,17 @@ export async function saveTransaction(_prev: ActionResult | null, fd: FormData):
       receipt_url: receipt,
     };
 
-    const result = id
-      ? await supabase.from("transactions").update(row).eq("id", id)
-      : await supabase.from("transactions").insert(row);
-    if (result.error) return fail(dbError(result.error));
-
+    if (id) {
+      const { error } = await supabase.from("transactions").update(row).eq("id", id);
+      if (error) return fail(dbError(error));
+      refreshApp();
+      return ok("Transaction updated");
+    }
+    // Return the new id so Quick Add can offer Undo.
+    const { data: created, error } = await supabase.from("transactions").insert(row).select("id").single();
+    if (error) return fail(dbError(error));
     refreshApp();
-    return ok(id ? "Transaction updated" : "Transaction saved");
+    return ok("Transaction saved", { id: created.id });
   });
 }
 
@@ -94,6 +98,12 @@ export async function deleteTransaction(id: string): Promise<ActionResult> {
     refreshApp();
     return ok("Transaction deleted");
   });
+}
+
+/** Undo for Quick Add: deletes a just-saved transaction (and its receipt, if any). */
+export async function undoTransaction(id: string): Promise<ActionResult> {
+  const result = await deleteTransaction(id);
+  return result.ok ? ok("Undone") : result;
 }
 
 /** Changes a Planned/Pending transaction to Paid (dated today unless given). */

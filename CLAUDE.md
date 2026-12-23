@@ -43,11 +43,12 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
 | Route | File | Purpose |
 | --- | --- | --- |
 | `/` | `src/app/(app)/page.tsx` | Dashboard: 8 KPIs, Budget vs Actual chart, category summary, upcoming, recent |
+| `/net-worth` | `src/app/(app)/net-worth/page.tsx` | Unified net worth in PHP: every wallet, holding, receivable and debt with original currency, rate + as-of, PHP value, gain (price vs peso), allocation, currency exposure, freshness pills |
 | `/transactions` | `src/app/(app)/transactions/page.tsx` | Quick-add (Talk to Tarsi parser, calculator, paste helper, receipts), filters, search, pagination, CSV/JSON export |
 | `/wallets` | `src/app/(app)/wallets/page.tsx` | Accounts by type, PHP rollups, card utilization + due badges |
-| `/budgets` | `src/app/(app)/budgets/page.tsx` | Monthly limits (`?month=YYYY-MM`), progress + status pills, copy last month |
+| `/budgets` | `src/app/(app)/budgets/page.tsx` | Monthly limits per Needs / Wants / Savings group (optionally one category inside it) (`?month=YYYY-MM`), progress + status pills, copy last month |
 | `/cashflow` | `src/app/(app)/cashflow/page.tsx` | Recurring bills/subscriptions/installments/income, Mark Paid, Postpone |
-| `/goals` | `src/app/(app)/goals/page.tsx` | Savings goals, monthly set-aside, contribute, archive (`?show=archived`) |
+| `/goals` | `src/app/(app)/goals/page.tsx` | Savings: MONEY milestones (Margin, Optionality, Net assets, Equity rich, Your terms; math in `lib/money-milestones.ts`, cards in `components/goals/money-milestones.tsx`), then savings goals, monthly set-aside, contribute, archive (`?show=archived`) |
 | `/debts` | `src/app/(app)/debts/page.tsx` | Debts owed + receivables (utang), partial repayments |
 | `/investments` | `src/app/(app)/investments/page.tsx` | US stocks, PH stocks (PSE) & crypto, PHP valuation, allocation % |
 | `/tools` | `src/app/(app)/tools/page.tsx` | Tools hub; list lives in `src/lib/tools.ts` |
@@ -68,6 +69,15 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
   `refreshApp()` (`revalidatePath("/", "layout")`).
 - `src/components/action-form.tsx` — `ActionForm` (inline errors, toast, auto-closes the enclosing `Dialog`),
   `SubmitButton`, `ActionButton`. `src/components/dialog.tsx` — native `<dialog>` modal with trigger.
+- **Quick Add** (zero-friction entry): `QuickAddHost` (`src/components/quick-add/quick-add.tsx`) is mounted once in
+  `(app)/layout.tsx` via `QuickAddLoader` (wallets, categories, last 150 entries; uses `unstable_rethrow`, renders
+  nothing on failure). Open it with `openQuickAdd()` / `<QuickAddButton>` (a real link to `/transactions#add`, so it
+  works before hydration or if the sheet failed) or the **N** key. Modes Expense/Income/Transfer post to
+  `saveTransaction` (returns `data.id` for Undo); Buy posts to `logBuyOrder` (`actions/quick-add.ts`: Investment Buy
+  tx + weighted-average holding update, fees included; `undoBuyOrder` restores it). Ranking, presets, smart-field and
+  buy math: `lib/quick-add.ts` (pure, tested). One-tap wallets: `QUICK_WALLET_PRESETS` → `addPresetWallets`.
+- `ActionForm`/`ActionButton` run actions through `safeAction()`: a thrown error (offline, deploy) becomes an inline
+  error instead of the error boundary. `ActionResult` may carry `data`; toasts accept an action button (Undo).
 - `src/lib/parser.ts` — offline "Talk to Tarsi" rule-based parser. No imports, unit-tested in `parser.test.ts`.
 - Live crypto prices: `lib/coingecko.ts` (server-only fetch, Demo key in `x-cg-demo-api-key` header) +
   `lib/crypto-prices.ts` (pure, tested). `refreshCryptoPrices(onlyIfStale)` in `actions/investments.ts`;
@@ -93,21 +103,34 @@ valuations are **generated columns**.
 | Table | Key points |
 | --- | --- |
 | `profiles` | 1:1 with `auth.users`; `display_name`, `timezone` |
-| `config_currencies` | Per-user FX table, PK `(user_id, code)`. PHP row locked at 1.00 (trigger) and undeletable (RLS). Seeded: PHP, USD, SGD, EUR, JPY |
+| `config_currencies` | Per-user FX table, PK `(user_id, code)`. PHP row locked at 1.00 (trigger) and undeletable (RLS). Seeded: PHP, USD, SGD, EUR, JPY. `rate_as_of` + `rate_source` (`api`/`manual`): `fetchLatestRates` stamps the provider's time; any other rate change is stamped now/manual by trigger |
 | `accounts` | `account_type` Cash/Bank/E-Wallet/Credit Card/Investment/Other; card fields `credit_limit`, `statement_day`, `due_day`, `billed_amount`; `opening_balance`; archive via `is_archived` |
-| `categories`, `subcategories` | Parent/child, `kind` expense/income |
+| `categories`, `subcategories` | Parent/child, `kind` expense/income; expense categories have `budget_group` Needs/Wants/Savings (default by name, trigger) |
 | `transactions` | 8 `tx_type`s, `status` Paid/Planned/Pending, `fx_rate_used`, generated `amount_php`, `receipt_url` (Storage path), optional links `recurring_item_id`, `debt_id`, `investment_id` |
-| `budgets` | Monthly (first-of-month `month`) limit per category, optional subcategory; unique per scope |
+| `budgets` | Monthly (first-of-month `month`) limit per `budget_group`; `category_id` null = whole group, else one category (its group follows the category), optional subcategory; unique per scope. Totals: `groupTotals()` in `lib/budget-groups.ts` (no double counting) |
 | `recurring_items` | Bill/Subscription/Installment/Income, `frequency`, `next_due_date`, `installments_total/remaining`, status Upcoming/Paid/Postponed |
 | `savings_goals` | target, saved, target date, status Active/Archived/Completed (auto-complete trigger) |
 | `debts_receivables` | `direction` Debt Owed/Receivable; generated `remaining_balance` and `status` Open/Settled |
-| `investments` | ticker, `asset_type` US Stock/Crypto/PH Stock, prices in USD (PHP for PH Stock, rate 1), `fx_rate_usd_to_php`, generated PHP valuation + gain/loss |
+| `investments` | ticker, `asset_type` US Stock/Crypto/PH Stock, prices in USD (PHP for PH Stock, rate 1), `fx_rate_usd_to_php` = **cost rate (when bought)**; the table's generated PHP columns use it, but read values from the `investment_holdings` view |
 | `market_quotes_PSEI` | Shared PSE closes (no `user_id`): `symbol`, `quote_date`, `close_value`, `currency`; select-only for `authenticated` |
 
 **Views** (all `security_invoker`, so RLS applies): `account_balances` (balance in account currency + PHP,
-utilization), `budget_status` (actual = Paid Expense `amount_php` in month; Near Limit ≥ 80 %, Over Budget > 100 %),
+utilization), `budget_status` (actual = Paid Expense `amount_php` in month for the category, or in every category of the group; the Savings group also counts Paid Investment Buy and is a target, so always On Track; Near Limit ≥ 80 %, Over Budget > 100 %),
 `savings_goal_progress` (`required_monthly` = remaining ÷ months left incl. current month), `investment_holdings`
-(gain %, allocation %, `quote_currency`).
+(**value at today's USD rate from `config_currencies`**, cost at the holding's cost rate, `price_gain_php` + `fx_gain_php`,
+gain %, allocation %, `quote_currency`, `fx_rate_current`, `fx_rate_as_of`).
+
+**One valuation rule** (migration `20261223000100_unified_php_valuation.sql`): every foreign amount is worth
+amount × today's rate for its currency, everywhere. `lib/net-worth.ts` (pure, tested) builds the unified view and
+judges freshness (FX > 24 h, PSE close > 4 days, live crypto > 15 min, hand-entered prices > 7 days); stamp values
+with `<AsOf>` (`components/as-of.tsx`). `PriceAutoRefresh fxStale` re-fetches rates in use once they're 12 h old.
+Pages also re-value holdings in code with `revalueHoldings()` (`lib/display.ts`, same math as the view), so
+they're right even on a database that hasn't run the migration.
+
+**Show values as** (display currency): Settings → "Show values as" (PHP, your currencies, "Add a currency" =
+`addCurrency`, which fetches name/symbol/rate). Stored in the `tarsi_display_currency` cookie (no migration);
+`getDisplay()` in `lib/data.ts` returns a `Display` (`d.money(php)`) used by Dashboard, Net worth, Investments and
+Wallets totals. Everything is still stored and calculated in PHP; only display converts.
 
 **RPCs** (`security invoker`): `mark_recurring_paid`, `postpone_recurring`, `log_debt_repayment`,
 `contribute_to_goal`, `ensure_my_profile`. `bootstrap_user` is `security definer` and **not** callable by clients;

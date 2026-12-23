@@ -5,19 +5,20 @@ import { Suspense } from "react";
 import { ActionButton } from "@/components/action-form";
 import { Dialog } from "@/components/dialog";
 import {
-  AddCurrencyForm,
   CategoryForm,
   DeleteAccountForm,
+  DisplayCurrencyPicker,
   ProfileForm,
   RateForm,
   ResetDataForm,
   SubcategoryForm,
 } from "@/components/forms/settings-forms";
-import { Badge, buttonClass, Card, CardTitle, PageHeader, PageSkeleton } from "@/components/ui";
+import { buttonClass, Card, CardTitle, PageHeader, PageSkeleton } from "@/components/ui";
 import { deleteCategory, deleteCurrency, deleteSubcategory, fetchLatestRates } from "@/lib/actions/settings";
-import { getProfile, getRefData, requireUser } from "@/lib/data";
+import { formatAsOf } from "@/components/as-of";
+import { getDisplay, getProfile, getRefData, requireUser } from "@/lib/data";
+import { groupOf } from "@/lib/budget-groups";
 import type { Category, Subcategory } from "@/lib/database.types";
-import { formatDate } from "@/lib/dates";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -58,6 +59,7 @@ function CategoryList({ title, categories, subcategories }: { title: string; cat
                 <summary className="flex cursor-pointer list-none items-center gap-2 text-sm">
                   <span aria-hidden className="w-5 text-center">{c.icon ?? "•"}</span>
                   <span className="flex-1 font-medium">{c.name}</span>
+                  {c.kind === "expense" ? <span className="rounded-md border border-border px-1.5 text-[11px] text-muted">{groupOf(c)}</span> : null}
                   <span className="text-xs text-muted">{subs.length ? `${subs.length} sub` : ""}</span>
                 </summary>
                 <div className="mt-2 space-y-2 pl-7">
@@ -100,7 +102,8 @@ function CategoryList({ title, categories, subcategories }: { title: string; cat
 }
 
 async function SettingsContent() {
-  const [{ email }, profile, ref] = await Promise.all([requireUser(), getProfile(), getRefData()]);
+  const [{ email }, profile, ref, display] = await Promise.all([requireUser(), getProfile(), getRefData(), getDisplay()]);
+  const tz = profile?.timezone ?? "Asia/Manila";
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -110,49 +113,48 @@ async function SettingsContent() {
         <ProfileForm displayName={profile?.display_name ?? ""} timezone={profile?.timezone ?? "Asia/Manila"} />
       </Card>
 
-      <Card>
-        <CardTitle
-          action={
-            <ActionButton action={fetchLatestRates} variant="secondary">
-              <RefreshCw aria-hidden className="size-3.5" /> Fetch latest
-            </ActionButton>
-          }
-        >
-          Currencies & FX rates
-        </CardTitle>
+      <Card id="currencies" className="scroll-mt-20">
+        <CardTitle>Show values as</CardTitle>
         <p className="mb-3 text-xs text-muted">
-          Base currency is the Philippine Peso. Rates are pesos per 1 unit and are used for new transactions; past
-          transactions keep the rate they were logged with.
+          Totals on the Dashboard, Net worth, Investments and Wallets are shown in this currency at today&apos;s rate.
+          Everything is still recorded in pesos.
         </p>
-        <ul className="mb-4 divide-y divide-border">
-          {ref.currencies.map((c) => (
-            <li key={c.code} className="flex flex-wrap items-center gap-2 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">
-                  {c.code} <span className="font-normal text-muted">{c.symbol}</span>
-                </p>
-                <p className="text-xs text-muted">
-                  {c.name} · updated {formatDate(c.updated_at.slice(0, 10))}
-                </p>
-              </div>
-              {c.is_base ? (
-                <Badge>Base · 1.00</Badge>
-              ) : (
-                <>
+        <DisplayCurrencyPicker
+          current={display.code}
+          options={ref.currencies.map((c) => ({ code: c.code, name: c.name, symbol: c.symbol }))}
+        />
+        <details className="mt-4 border-t border-border pt-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            Exchange rates <span className="font-normal text-muted">· update automatically</span>
+          </summary>
+          <div className="mt-2 flex justify-end">
+            <ActionButton action={fetchLatestRates.bind(null, false)} variant="secondary">
+              <RefreshCw aria-hidden className="size-3.5" /> Update now
+            </ActionButton>
+          </div>
+          <ul className="divide-y divide-border">
+            {ref.currencies
+              .filter((c) => !c.is_base)
+              .map((c) => (
+                <li key={c.code} className="flex flex-wrap items-center gap-2 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">
+                      1 {c.code} = ₱{Number(c.fx_rate_to_php).toLocaleString("en-PH", { maximumFractionDigits: 4 })}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {c.name} · updated {formatAsOf(c.rate_as_of ?? c.updated_at, tz)}
+                    </p>
+                  </div>
                   <RateForm code={c.code} name={c.name} symbol={c.symbol} rate={Number(c.fx_rate_to_php)} />
                   <ActionButton action={deleteCurrency.bind(null, c.code)} confirm={`Remove ${c.code}?`} label={`Remove ${c.code}`}>
                     <Trash2 aria-hidden className="size-3.5" />
                   </ActionButton>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">Add a currency</summary>
-          <div className="mt-3">
-            <AddCurrencyForm />
-          </div>
+                </li>
+              ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted">
+            Pesos per 1 unit. Type a rate to override it; the next automatic update replaces it.
+          </p>
         </details>
       </Card>
 

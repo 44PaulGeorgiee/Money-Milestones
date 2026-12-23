@@ -1,13 +1,17 @@
-import { LogOut } from "lucide-react";
+import { LogOut, Plus } from "lucide-react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ActiveBottomNav, ActiveSidebarLinks, BottomNav, SidebarLinks } from "@/components/nav";
+import { QuickAddHost } from "@/components/quick-add/quick-add";
+import { QuickAddButton } from "@/components/quick-add/quick-add-button";
 import { SetupNotice } from "@/components/setup-notice";
 import { ThemeToggle } from "@/components/theme";
 import { Skeleton } from "@/components/ui";
 import { signOut } from "@/lib/actions/settings";
-import { getProfile, requireUser } from "@/lib/data";
+import { getProfile, getRefData, getToday, requireUser } from "@/lib/data";
 import { isSupabaseConfigured } from "@/lib/env";
+import { toTxRef } from "@/lib/tx-ref";
 
 function Logo() {
   return (
@@ -42,6 +46,42 @@ async function UserMenu() {
   );
 }
 
+/**
+ * Loads what Quick Add needs (wallets, categories, recent entries for presets)
+ * once for every signed-in page. If anything fails it renders nothing: the +
+ * buttons then simply open the full form on /transactions.
+ */
+async function QuickAddLoader() {
+  const props = await loadQuickAdd();
+  return props ? <QuickAddHost {...props} /> : null;
+}
+
+async function loadQuickAdd() {
+  try {
+    const { supabase, userId } = await requireUser();
+    const [ref, today, recent, holdings] = await Promise.all([
+      getRefData(),
+      getToday(),
+      supabase
+        .from("transactions")
+        .select("tx_type, amount, currency_code, account_id, to_account_id, category_id, subcategory_id, description")
+        .order("tx_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(150),
+      supabase.from("investments").select("ticker, asset_type"),
+    ]);
+    return {
+      data: toTxRef(ref, today, userId),
+      recent: (recent.data ?? []).map((t) => ({ ...t, amount: Number(t.amount) })),
+      holdings: holdings.data ?? [],
+    };
+  } catch (e) {
+    unstable_rethrow(e);
+    console.error("Quick Add unavailable", e);
+    return null;
+  }
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
   if (!isSupabaseConfigured()) return <SetupNotice />;
 
@@ -66,6 +106,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </div>
           <div className="hidden lg:block" />
           <div className="flex items-center gap-1">
+            <QuickAddButton
+              label="Quick add (N)"
+              className="mr-1 hidden items-center gap-1.5 rounded-xl bg-brand px-3 py-1.5 text-sm font-medium text-brand-fg hover:opacity-90 lg:inline-flex"
+            >
+              <Plus aria-hidden className="size-4" /> Add
+              <kbd className="rounded border border-brand-fg/30 px-1 text-[10px] opacity-80">N</kbd>
+            </QuickAddButton>
             <ThemeToggle />
             <Suspense fallback={<Skeleton className="h-8 w-24" />}>
               <UserMenu />
@@ -77,6 +124,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
       <Suspense fallback={<BottomNav pathname={null} />}>
         <ActiveBottomNav />
+      </Suspense>
+      <Suspense fallback={null}>
+        <QuickAddLoader />
       </Suspense>
     </div>
   );

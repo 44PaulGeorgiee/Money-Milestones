@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import type {
@@ -10,6 +11,7 @@ import type {
   Subcategory,
 } from "./database.types";
 import { DEFAULT_TZ, todayISO } from "./dates";
+import { DISPLAY_COOKIE, type Display, makeDisplay } from "./display";
 import { createClient } from "./supabase/server";
 
 export type AppSupabase = Awaited<ReturnType<typeof createClient>>;
@@ -81,3 +83,13 @@ export function unwrap<T>(result: { data: T | null; error: { message: string } |
   if (result.error) throw new Error(`Failed to load ${what}: ${result.error.message}`);
   return (result.data ?? []) as T;
 }
+
+/**
+ * "Show values as" currency for summary pages (Dashboard, Net worth,
+ * Investments, Wallets). Stored in a cookie so it needs no migration; PHP by
+ * default and whenever the chosen code has no rate.
+ */
+export const getDisplay = cache(async (): Promise<Display> => {
+  const [store, ref] = await Promise.all([cookies(), getRefData()]);
+  return makeDisplay(store.get(DISPLAY_COOKIE)?.value, ref.currencies);
+});

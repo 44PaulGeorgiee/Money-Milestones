@@ -9,7 +9,13 @@ import { buttonClass, Card, EmptyState, PageHeader, PageSkeleton, ProgressBar, S
 import { deleteGoal, setGoalStatus } from "@/lib/actions/goals";
 import { getRefData, getToday, requireUser, unwrap } from "@/lib/data";
 import type { SavingsGoalProgress } from "@/lib/database.types";
-import { formatDate } from "@/lib/dates";
+import { addMonths, formatDate, monthLabel, monthStart, nextMonthStart } from "@/lib/dates";
+import { unstable_rethrow } from "next/navigation";
+import { MoneyMilestones } from "@/components/goals/money-milestones";
+import { revalueHoldings } from "@/lib/display";
+import { rateMap } from "@/lib/finance";
+import { computeMoneyMilestones, HISTORY_MONTHS } from "@/lib/money-milestones";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { formatPct, formatPHP } from "@/lib/format";
 import { firstParam, type PagePropsWithSearch, type SearchParams } from "@/lib/page-props";
 
@@ -52,7 +58,7 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
     <>
       <PageHeader
         title="Savings goals"
-        description="Targets, progress, and how much to set aside each month."
+        description="Your MONEY milestones, plus savings goals and how much to set aside each month."
         actions={
           <Dialog title="New savings goal" trigger={<><Plus aria-hidden className="size-4" /> New goal</>}>
             <GoalForm accounts={accounts} today={today} />
@@ -60,6 +66,11 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
         }
       />
 
+      <Suspense fallback={<div className="mb-6 h-64 animate-pulse rounded-2xl bg-surface-2" aria-hidden />}>
+        <MoneySection today={today} />
+      </Suspense>
+
+      <h2 className="mb-3 text-base font-semibold">Savings goals</h2>
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card>
           <p className="text-xs text-muted">Saved across goals</p>
@@ -170,5 +181,75 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
         </div>
       )}
     </>
+  );
+}
+
+/** Reads shared data (read-only) for the MONEY milestones; null when it can't load. */
+async function loadMoney(today: string) {
+  try {
+    const { supabase } = await requireUser();
+    const ref = await getRefData();
+    const current = monthStart(today);
+    const from = addMonths(current, -HISTORY_MONTHS);
+    const [txs, budgets, holdings, debts] = await Promise.all([
+      fetchAll((a, b) =>
+        supabase
+          .from("transactions")
+          .select("id, tx_date, tx_type, status, amount_php, category_id, subcategory_id")
+          .in("tx_type", ["Income", "Expense"])
+          .eq("status", "Paid")
+          .gte("tx_date", from)
+          .lt("tx_date", nextMonthStart(today))
+          .order("id")
+          .range(a, b),
+      ),
+      supabase
+        .from("budgets")
+        // "*": budget_group only exists after the budget-groups migration.
+        .select("*")
+        .lte("month", current)
+        .gte("month", addMonths(current, -24)),
+      supabase
+        .from("investment_holdings")
+        .select("quantity, current_price_usd, avg_buy_price_usd, cost_basis_php, fx_rate_usd_to_php, asset_type, quote_currency"),
+      supabase.from("debts_receivables").select("direction, remaining_balance, currency_code, counterparty, notes").eq("status", "Open"),
+    ]);
+    if (txs.error) throw new Error(txs.error.message);
+    const usdRate = Number(ref.currencies.find((c) => c.code === "USD")?.fx_rate_to_php) || null;
+    return computeMoneyMilestones({
+      today,
+      transactions: txs.data,
+      categories: ref.categories,
+      subcategories: ref.subcategories,
+      accounts: ref.accounts,
+      // Holdings at today's rate (same rule as Net worth / Investments).
+      holdingValuesPhp: revalueHoldings(unwrap(holdings, "investments"), usdRate).map((h) => h.market_value_php),
+      debts: unwrap(debts, "debts"),
+      budgets: unwrap(budgets, "budgets"),
+      rates: rateMap(ref.currencies),
+    });
+  } catch (e) {
+    unstable_rethrow(e);
+    console.error(e);
+    return null;
+  }
+}
+
+async function MoneySection({ today }: { today: string }) {
+  const result = await loadMoney(today);
+  if (!result) {
+    return (
+      <p role="alert" className="mb-6 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+        Couldn&apos;t load your MONEY milestones right now. Your goals below are unaffected; reload to try again.
+      </p>
+    );
+  }
+  return (
+    <MoneyMilestones
+      milestones={result.milestones}
+      budget={result.budget.amount}
+      budgetMonthLabel={result.budget.month ? monthLabel(result.budget.month) : null}
+      isCurrentBudget={result.budget.month === monthStart(today)}
+    />
   );
 }

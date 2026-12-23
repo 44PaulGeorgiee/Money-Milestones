@@ -206,7 +206,11 @@ export function InvestmentForm({
           />
         </Field>
         {inPhp ? null : (
-          <Field label="USD → PHP rate" htmlFor={`${p}-fx`}>
+          <Field
+            label="USD → PHP rate when bought"
+            htmlFor={`${p}-fx`}
+            hint="Sets your peso cost. Today's value always uses the current rate from Settings."
+          >
             <Input
               id={`${p}-fx`}
               name="fx_rate_usd_to_php"

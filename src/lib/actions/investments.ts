@@ -253,21 +253,6 @@ export async function refreshPsePrices(auto = false): Promise<ActionResult> {
   });
 }
 
-/** Re-values every USD-priced holding at the current USD rate from Settings (PH stocks stay at 1). */
-export async function applyUsdRateToHoldings(): Promise<ActionResult> {
-  return run(async () => {
-    const { supabase, userId } = await requireUser();
-    const fx = await usdRate(supabase);
-    if (!fx) return fail("Add USD in Settings → Currencies first");
-    const { error } = await supabase.from("investments").update({ fx_rate_usd_to_php: fx })
-      .eq("user_id", userId)
-      .neq("asset_type", "PH Stock");
-    if (error) return fail(dbError(error));
-    refreshApp();
-    return ok(`Re-valued at ₱${fx.toFixed(2)} / USD`);
-  });
-}
-
 export async function deleteInvestment(id: string): Promise<ActionResult> {
   return run(async () => {
     const { supabase } = await requireUser();

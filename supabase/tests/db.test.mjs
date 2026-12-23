@@ -276,3 +276,104 @@ test("PH Stock holdings are valued in pesos (rate pinned to 1) and stay out of U
   assert.ok(Math.abs(alloc - 100) <= 0.02, `allocation sums to ${alloc}`);
   await as(U2, "delete from investments where ticker in ('AREIT', 'BTC')");
 });
+
+test("unified valuation: USD holdings use today's USD rate, gain splits into price + FX", async () => {
+  // Bought 10 @ $100 when USD was ₱55 (cost ₱55,000). Now $110 and USD at ₱58.50 (seeded).
+  await as(U2, `insert into investments (ticker, asset_type, quantity, avg_buy_price_usd, current_price_usd, fx_rate_usd_to_php)
+    values ('VOO', 'US Stock', 10, 100, 110, 55)`);
+  let h = await one(U2, "select * from investment_holdings where ticker = 'VOO'");
+  assert.equal(num(h.cost_basis_php), 55000, "cost stays at the rate when bought");
+  assert.equal(num(h.market_value_php), 64350, "10 × $110 × ₱58.50");
+  assert.equal(num(h.fx_rate_current), 58.5);
+  assert.ok(h.fx_rate_as_of, "the rate carries an as-of time");
+  assert.equal(num(h.price_gain_php), 5850, "10 × $10 × ₱58.50");
+  assert.equal(num(h.fx_gain_php), 3500, "the peso's move: 10 × $100 × ₱3.50");
+  assert.equal(num(h.price_gain_php) + num(h.fx_gain_php), num(h.gain_loss_php));
+
+  // Changing the USD rate in Settings re-values it immediately, no button needed.
+  await as(U2, "update config_currencies set fx_rate_to_php = 60 where code = 'USD'");
+  h = await one(U2, "select market_value_php, fx_gain_php from investment_holdings where ticker = 'VOO'");
+  assert.equal(num(h.market_value_php), 66000);
+  assert.equal(num(h.fx_gain_php), 5000);
+
+  // PH stocks are untouched by the USD rate.
+  await as(U2, `insert into investments (ticker, asset_type, quantity, avg_buy_price_usd, current_price_usd, fx_rate_usd_to_php)
+    values ('AREIT', 'PH Stock', 100, 30, 33, 1)`);
+  const ph = await one(U2, "select market_value_php, fx_gain_php, fx_rate_current, fx_rate_as_of from investment_holdings where ticker = 'AREIT'");
+  assert.equal(num(ph.market_value_php), 3300);
+  assert.equal(num(ph.fx_gain_php), 0);
+  assert.equal(num(ph.fx_rate_current), 1);
+  assert.equal(ph.fx_rate_as_of, null);
+
+  await as(U2, "update config_currencies set fx_rate_to_php = 58.5 where code = 'USD'");
+  await as(U2, "delete from investments where ticker in ('VOO', 'AREIT')");
+});
+
+test("FX rates are stamped: manual edits get now() + 'manual'; API updates keep their own time", async () => {
+  await db.exec("update config_currencies set rate_as_of = '2026-01-01T00:00:00Z' where code = 'EUR'");
+  await as(U2, "update config_currencies set fx_rate_to_php = 64 where code = 'EUR'");
+  let c = await one(U2, "select rate_as_of, rate_source from config_currencies where code = 'EUR'");
+  assert.equal(c.rate_source, "manual");
+  assert.ok(new Date(c.rate_as_of).getTime() > Date.parse("2026-06-01"), "manual edit is stamped now");
+
+  await as(U2, "update config_currencies set fx_rate_to_php = 64.5, rate_as_of = '2026-12-22T00:00:01Z', rate_source = 'api' where code = 'EUR'");
+  c = await one(U2, "select rate_as_of, rate_source from config_currencies where code = 'EUR'");
+  assert.equal(c.rate_source, "api");
+  assert.equal(new Date(c.rate_as_of).toISOString(), "2026-12-22T00:00:01.000Z");
+
+  // Renaming a currency isn't a rate change: the stamp stays.
+  await as(U2, "update config_currencies set name = 'Euro (EU)' where code = 'EUR'");
+  assert.equal((await one(U2, "select rate_source from config_currencies where code = 'EUR'")).rate_source, "api");
+  await assert.rejects(as(U2, "update config_currencies set rate_source = 'guess' where code = 'EUR'"), /rate_source_check/);
+});
+
+test("budget groups: Needs/Wants/Savings budgets add up their categories", async () => {
+  const groups = Object.fromEntries(
+    (await as(U2, "select name, budget_group from categories where kind = 'expense'")).rows.map((r) => [r.name, r.budget_group]),
+  );
+  assert.equal(groups["Food & Dining"], "Needs");
+  assert.equal(groups["Shopping"], "Wants");
+  assert.equal((await one(U2, "select count(*)::int as n from categories where kind = 'income' and budget_group is not null")).n, 0);
+  // New categories get a group too.
+  await as(U2, "insert into categories (name, kind) values ('Emergency Fund', 'expense')");
+  assert.equal((await one(U2, "select budget_group from categories where name = 'Emergency Fund'")).budget_group, "Savings");
+
+  const acct = (await one(U2, "select id from accounts order by created_at limit 1")).id;
+  const cat = async (n) => (await one(U2, "select id from categories where name = $1", [n])).id;
+  const [food, housing, shopping, fund] = [await cat("Food & Dining"), await cat("Housing"), await cat("Shopping"), await cat("Emergency Fund")];
+  const m = "date_trunc('month', current_date)::date";
+  for (const [c, amt, type, status] of [
+    [food, 3000, "Expense", "Paid"],
+    [housing, 8000, "Expense", "Paid"],
+    [housing, 9999, "Expense", "Planned"], // not paid: ignored
+    [shopping, 2500, "Expense", "Paid"],
+    [fund, 1000, "Expense", "Paid"],
+    [null, 4000, "Investment Buy", "Paid"],
+  ]) {
+    await as(U2, `insert into transactions (tx_type, status, account_id, amount, category_id, tx_date) values ($1, $2, $3, $4, $5, ${m})`, [type, status, acct, amt, c]);
+  }
+  await as(U2, `insert into budgets (month, budget_group, limit_amount) values (${m}, 'Needs', 10000), (${m}, 'Wants', 2000), (${m}, 'Savings', 3000)`);
+  // A category budget's group follows its category, whatever the client sent.
+  await as(U2, `insert into budgets (month, budget_group, category_id, limit_amount) values (${m}, 'Wants', $1, 5000)`, [food]);
+
+  const rows = Object.fromEntries((await as(U2, `select category_name, budget_group, actual_spent, status from budget_status where month = ${m}`)).rows.map((r) => [r.category_name, r]));
+  assert.equal(num(rows.Needs.actual_spent), 11000);
+  assert.equal(rows.Needs.status, "Over Budget");
+  assert.equal(num(rows.Wants.actual_spent), 2500);
+  assert.equal(num(rows.Savings.actual_spent), 5000, "Savings categories + investment buys");
+  assert.equal(rows.Savings.status, "On Track", "saving more than planned is never over budget");
+  assert.equal(rows["Food & Dining"].budget_group, "Needs");
+  assert.equal(num(rows["Food & Dining"].actual_spent), 3000);
+
+  // One group budget per month; moving a category moves its budget.
+  await assert.rejects(as(U2, `insert into budgets (month, budget_group, limit_amount) values (${m}, 'Needs', 1)`), /budgets_unique_scope/);
+  await as(U2, "update categories set budget_group = 'Wants' where id = $1", [food]);
+  assert.equal((await one(U2, "select budget_group from budgets where category_id = $1", [food])).budget_group, "Wants");
+  assert.equal(num((await one(U2, `select actual_spent from budget_status where month = ${m} and category_id is null and budget_group = 'Wants'`)).actual_spent), 5500);
+  await assert.rejects(as(U2, `insert into budgets (month, budget_group, limit_amount) values (${m}, 'Fun', 1)`), /budget_group_check/);
+
+  await as(U2, "update categories set budget_group = 'Needs' where id = $1", [food]);
+  await as(U2, `delete from budgets where month = ${m}`);
+  await as(U2, `delete from transactions where tx_date = ${m} and account_id = $1 and amount in (3000, 8000, 9999, 2500, 1000, 4000)`, [acct]);
+  await as(U2, "delete from categories where name = 'Emergency Fund'");
+});

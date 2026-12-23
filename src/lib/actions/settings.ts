@@ -1,7 +1,11 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireUser } from "../data";
+import { isBudgetGroup } from "../budget-groups";
+import { DISPLAY_COOKIE } from "../display";
+import { ratesNeedRefresh } from "../net-worth";
 import { createAdminClient } from "../supabase/admin";
 import {
   type ActionResult,
@@ -18,6 +22,27 @@ import {
 } from "./helpers";
 
 // ---- currencies -------------------------------------------------------------
+
+const DISPLAY_COOKIE_OPTS = { path: "/", maxAge: 60 * 60 * 24 * 400, sameSite: "lax", httpOnly: true } as const;
+
+/** "Show values as": a display preference only; nothing stored in pesos changes. */
+export async function setDisplayCurrency(code: string): Promise<ActionResult> {
+  return run(async () => {
+    const { supabase } = await requireUser();
+    const want = String(code ?? "").toUpperCase();
+    if (!/^[A-Z]{3}$/.test(want)) return fail("Pick a currency");
+    if (want !== "PHP") {
+      const { data } = await supabase.from("config_currencies").select("code").eq("code", want).maybeSingle();
+      if (!data) return fail(`Add ${want} first`);
+      // Show it at a current rate straight away.
+      await fetchLatestRates(true).catch(() => null);
+    }
+    const store = await cookies();
+    store.set(DISPLAY_COOKIE, want, DISPLAY_COOKIE_OPTS);
+    refreshApp();
+    return ok(want === "PHP" ? "Showing values in pesos" : `Showing values in ${want}`);
+  });
+}
 
 export async function saveCurrency(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
   return run(async () => {
@@ -58,36 +83,120 @@ export async function deleteCurrency(code: string): Promise<ActionResult> {
 /**
  * Pulls latest rates for every configured currency. Uses exchangerate-api.com
  * when FX_API_KEY is set, else the free open.er-api.com endpoint. Rates are
- * quoted per 1 PHP, so fx_rate_to_php = 1 / rate.
+ * quoted per 1 PHP, so fx_rate_to_php = 1 / rate. Each rate is stamped with the
+ * provider's own update time (rate_as_of) and source 'api'.
+ *
+ * With `onlyIfStale` (background refresh on page load) it does nothing unless
+ * a rate is FX_AUTO_REFRESH_HOURS old, and stays quiet unless a rate changed.
  */
-export async function fetchLatestRates(): Promise<ActionResult> {
+/** Latest rates from the provider: units of each currency per 1 PHP, plus the provider's publish time. */
+async function providerRates(): Promise<{ rates: Record<string, number>; asOf: string } | { error: string }> {
+  const key = process.env.FX_API_KEY;
+  const url = key
+    ? `https://v6.exchangerate-api.com/v6/${encodeURIComponent(key)}/latest/PHP`
+    : "https://open.er-api.com/v6/latest/PHP";
+  try {
+    const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return { error: `Rate service returned ${res.status}. Edit rates manually instead.` };
+    const body = (await res.json()) as {
+      rates?: Record<string, number>;
+      conversion_rates?: Record<string, number>;
+      time_last_update_unix?: number;
+    };
+    // The provider's publish time is the honest "as of"; fall back to now.
+    const t = Number(body.time_last_update_unix) * 1000;
+    const asOf = new Date(Number.isFinite(t) && t > 0 && t <= Date.now() + 60_000 ? t : Date.now()).toISOString();
+    return { rates: body.conversion_rates ?? body.rates ?? {}, asOf };
+  } catch {
+    return { error: "Could not reach the rate service. You can still edit rates manually." };
+  }
+}
+
+/**
+ * Adds a currency by code alone: name and symbol come from Intl, the rate from
+ * the provider. Then shows values in it ("Show values as").
+ */
+export async function addCurrency(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const { supabase, userId } = await requireUser();
+    const code = (str(fd, "code", { required: true, label: "Currency" }) ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) throw new FieldError("Use a 3-letter code, e.g. HKD");
+    if (code === "PHP") return fail("PHP is already the base currency");
+    const got = await providerRates();
+    if ("error" in got) return fail(got.error);
+    const perPhp = got.rates[code];
+    if (!perPhp || !Number.isFinite(perPhp) || perPhp <= 0) return fail(`No exchange rate found for ${code}. Check the code.`);
+    let name = code;
+    let symbol = "";
+    try {
+      name = new Intl.DisplayNames(["en"], { type: "currency" }).of(code) ?? code;
+      symbol =
+        new Intl.NumberFormat("en-PH", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" })
+          .formatToParts(0)
+          .find((p) => p.type === "currency")?.value ?? "";
+    } catch {
+      // Unknown to Intl: keep the code as its name.
+    }
+    const { error } = await supabase.from("config_currencies").upsert(
+      {
+        user_id: userId,
+        code,
+        name: name.slice(0, 60),
+        symbol: symbol.slice(0, 5),
+        fx_rate_to_php: Math.round((1 / perPhp) * 1_000_000) / 1_000_000,
+      },
+      { onConflict: "user_id,code" },
+    );
+    if (error) return fail(dbError(error));
+    // Stamp it as auto-updated (ignored before the unified-valuation migration).
+    await supabase.from("config_currencies").update({ rate_as_of: got.asOf, rate_source: "api" }).eq("code", code);
+    const store = await cookies();
+    store.set(DISPLAY_COOKIE, code, DISPLAY_COOKIE_OPTS);
+    refreshApp();
+    return ok(`${code} added. Showing values in ${code}`);
+  });
+}
+
+export async function fetchLatestRates(onlyIfStale = false): Promise<ActionResult> {
   return run(async () => {
     const { supabase } = await requireUser();
-    const key = process.env.FX_API_KEY;
-    const url = key
-      ? `https://v6.exchangerate-api.com/v6/${encodeURIComponent(key)}/latest/PHP`
-      : "https://open.er-api.com/v6/latest/PHP";
-    let rates: Record<string, number>;
-    try {
-      const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-      if (!res.ok) return fail(`Rate service returned ${res.status}. Edit rates manually instead.`);
-      const body = (await res.json()) as { rates?: Record<string, number>; conversion_rates?: Record<string, number> };
-      rates = body.conversion_rates ?? body.rates ?? {};
-    } catch {
-      return fail("Could not reach the rate service. You can still edit rates manually.");
+    // Before the unified-valuation migration there is no rate_as_of / rate_source:
+    // fall back to updated_at so rates still refresh automatically.
+    let stamped = true;
+    let res = await supabase.from("config_currencies").select("code, fx_rate_to_php, rate_as_of").neq("code", "PHP");
+    if (res.error && (res.error.code === "42703" || /rate_as_of/.test(res.error.message))) {
+      stamped = false;
+      const legacy = await supabase.from("config_currencies").select("code, fx_rate_to_php, updated_at").neq("code", "PHP");
+      res = {
+        ...legacy,
+        data: legacy.data?.map((c) => ({ code: c.code, fx_rate_to_php: c.fx_rate_to_php, rate_as_of: c.updated_at })) ?? null,
+      } as typeof res;
     }
-    const { data: currencies, error } = await supabase.from("config_currencies").select("code").neq("code", "PHP");
+    const { data: currencies, error } = res;
     if (error) return fail(dbError(error));
+    if (!currencies?.length) return ok(onlyIfStale ? undefined : "Only PHP is set up: nothing to update");
+    if (onlyIfStale && !ratesNeedRefresh(currencies, currencies.map((c) => c.code), Date.now())) return ok();
+
+    const got = await providerRates();
+    if ("error" in got) return fail(got.error);
+    const { rates, asOf } = got;
+
     const updated: string[] = [];
-    for (const { code } of currencies ?? []) {
+    for (const { code, fx_rate_to_php, rate_as_of } of currencies) {
       const perPhp = rates[code];
-      if (!perPhp || perPhp <= 0) continue;
+      if (!perPhp || !Number.isFinite(perPhp) || perPhp <= 0) continue;
       const toPhp = Math.round((1 / perPhp) * 1_000_000) / 1_000_000;
-      const { error: upErr } = await supabase.from("config_currencies").update({ fx_rate_to_php: toPhp }).eq("code", code);
+      // Same rate and not newer: nothing to write.
+      if (stamped && toPhp === Number(fx_rate_to_php) && Date.parse(asOf) <= Date.parse(rate_as_of)) continue;
+      const { error: upErr } = await supabase
+        .from("config_currencies")
+        .update(stamped ? { fx_rate_to_php: toPhp, rate_as_of: asOf, rate_source: "api" } : { fx_rate_to_php: toPhp })
+        .eq("code", code);
       if (!upErr) updated.push(code);
     }
-    refreshApp();
-    return updated.length ? ok(`Updated ${updated.join(", ")}`) : fail("No matching rates were returned.");
+    if (updated.length) refreshApp();
+    if (onlyIfStale) return updated.length ? ok(`Updated ${updated.join(", ")} rates`) : ok();
+    return updated.length ? ok(`Updated ${updated.join(", ")}`) : ok("Rates are already up to date");
   });
 }
 
@@ -102,9 +211,18 @@ export async function saveCategory(_prev: ActionResult | null, fd: FormData): Pr
       kind: oneOf(fd, "kind", ["expense", "income"] as const),
       icon: str(fd, "icon", { max: 8 }),
     };
-    const result = id
-      ? await supabase.from("categories").update(row).eq("id", id)
-      : await supabase.from("categories").insert(row);
+    // Only sent once the budget-groups migration exists in the form's data; empty = automatic.
+    const group = str(fd, "budget_group");
+    if (group && row.kind === "expense" && isBudgetGroup(group)) Object.assign(row, { budget_group: group });
+    const write = (r: typeof row) =>
+      id ? supabase.from("categories").update(r).eq("id", id) : supabase.from("categories").insert(r);
+    let result = await write(row);
+    // Database without the budget-groups migration: save everything else.
+    if (result.error && "budget_group" in row && /budget_group/.test(result.error.message)) {
+      const { budget_group: _skip, ...rest } = row as typeof row & { budget_group?: string };
+      void _skip;
+      result = await write(rest);
+    }
     if (result.error) return fail(dbError(result.error));
     refreshApp();
     return ok(id ? "Category updated" : "Category added");

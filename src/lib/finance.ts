@@ -23,6 +23,12 @@ export function toPhp(amount: number, code: string, rates: RateMap): number {
   return round2(Number(amount) * (rates[code] ?? 1));
 }
 
+/** Like toPhp, but null when there's no rate: never counts a foreign amount as ₱1 each. */
+export function toPhpStrict(amount: number, code: string, rates: RateMap): number | null {
+  const rate = rates[code];
+  return rate && rate > 0 ? round2(Number(amount) * rate) : null;
+}
+
 export type Kpis = {
   totalAssets: number;
   totalLiabilities: number;
@@ -57,10 +63,10 @@ export function computeKpis(input: {
   const totalInvestments = input.holdings.reduce((s, h) => s + Number(h.market_value_php), 0);
   const receivables = input.debts
     .filter((d) => d.direction === "Receivable")
-    .reduce((s, d) => s + toPhp(d.remaining_balance, d.currency_code, input.rates), 0);
+    .reduce((s, d) => s + (toPhpStrict(d.remaining_balance, d.currency_code, input.rates) ?? 0), 0);
   const debtsOwed = input.debts
     .filter((d) => d.direction === "Debt Owed")
-    .reduce((s, d) => s + toPhp(d.remaining_balance, d.currency_code, input.rates), 0);
+    .reduce((s, d) => s + (toPhpStrict(d.remaining_balance, d.currency_code, input.rates) ?? 0), 0);
 
   const paid = input.monthTransactions.filter((t) => t.status === "Paid");
   const monthlyIncome = paid.filter((t) => t.tx_type === "Income").reduce((s, t) => s + Number(t.amount_php), 0);

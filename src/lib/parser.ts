@@ -146,6 +146,12 @@ const INSTITUTION_ALIASES: Record<string, string[]> = {
   wise: ["wise"],
   shopeepay: ["shopeepay", "spay"],
   grabpay: ["grabpay"],
+  "coins.ph": ["coins.ph", "coinsph", "coins ph"],
+  dragonfi: ["dragonfi", "dragon fi"],
+  "col financial": ["col financial", "colfinancial", "col"],
+  "bpi trade": ["bpi trade", "bpitrade"],
+  firstmetrosec: ["firstmetrosec", "first metro", "fmsec"],
+  gotrade: ["gotrade", "go trade"],
 };
 
 const STOP_WORDS = new Set([

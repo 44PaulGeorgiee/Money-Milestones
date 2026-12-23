@@ -100,3 +100,11 @@ export function formatDate(iso: string | null | undefined, opts: { withYear?: bo
     timeZone: "UTC",
   }).format(parse(iso));
 }
+
+/**
+ * Current time in ms. Server components call it after a request-time read
+ * (cookies via requireUser) inside <Suspense>, so it reflects the request.
+ */
+export function nowMs(): number {
+  return Date.now();
+}

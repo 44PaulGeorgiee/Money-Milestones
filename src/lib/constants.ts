@@ -52,15 +52,19 @@ export const ACCOUNT_TEMPLATES: AccountTemplate[] = [
   { label: "Metrobank", institution: "Metrobank", type: "Bank" },
   { label: "Security Bank", institution: "Security Bank", type: "Bank" },
   { label: "Landbank", institution: "Landbank", type: "Bank" },
+  { label: "PNB Savings", institution: "PNB", type: "Bank" },
+  { label: "Chinabank", institution: "Chinabank", type: "Bank" },
   { label: "RCBC", institution: "RCBC", type: "Bank" },
   { label: "GoTyme", institution: "GoTyme", type: "Bank" },
   { label: "SeaBank", institution: "SeaBank", type: "Bank" },
   { label: "CIMB", institution: "CIMB", type: "Bank" },
+  { label: "Tonik", institution: "Tonik", type: "Bank" },
   { label: "Maya Savings", institution: "Maya", type: "Bank" },
   { label: "GCash", institution: "GCash", type: "E-Wallet" },
   { label: "Maya Wallet", institution: "Maya", type: "E-Wallet" },
   { label: "ShopeePay", institution: "ShopeePay", type: "E-Wallet" },
   { label: "GrabPay", institution: "GrabPay", type: "E-Wallet" },
+  { label: "Coins.ph", institution: "Coins.ph", type: "E-Wallet" },
   { label: "BPI Credit Card", institution: "BPI", type: "Credit Card" },
   { label: "BDO Credit Card", institution: "BDO", type: "Credit Card" },
   { label: "Metrobank Credit Card", institution: "Metrobank", type: "Credit Card" },
@@ -68,9 +72,32 @@ export const ACCOUNT_TEMPLATES: AccountTemplate[] = [
   { label: "Security Bank Credit Card", institution: "Security Bank", type: "Credit Card" },
   { label: "RCBC Credit Card", institution: "RCBC", type: "Credit Card" },
   { label: "Wise USD", institution: "Wise", type: "Bank", currency: "USD" },
+  { label: "DragonFi", institution: "DragonFi", type: "Investment" },
+  { label: "COL Financial", institution: "COL Financial", type: "Investment" },
+  { label: "BPI Trade", institution: "BPI Trade", type: "Investment" },
+  { label: "FirstMetroSec", institution: "FirstMetroSec", type: "Investment" },
+  { label: "GoTrade", institution: "GoTrade", type: "Investment", currency: "USD" },
   { label: "Brokerage (USD)", institution: "Broker", type: "Investment", currency: "USD" },
   { label: "Crypto Exchange", institution: "Exchange", type: "Investment", currency: "USD" },
 ];
+
+/** One-tap wallet setup in Quick Add: the most common PH wallets, in display order. */
+export const QUICK_WALLET_PRESETS = [
+  "GCash",
+  "Maya Wallet",
+  "Cash on Hand",
+  "BPI Savings",
+  "BDO Savings",
+  "PNB Savings",
+  "UnionBank",
+  "GoTyme",
+  "SeaBank",
+  "Maya Savings",
+  "DragonFi",
+  "COL Financial",
+  "GoTrade",
+  "Coins.ph",
+] as const;
 
 export const RECURRING_TYPES: RecurringType[] = ["Bill", "Subscription", "Installment", "Income"];
 export const FREQUENCIES: Frequency[] = ["Weekly", "Biweekly", "Monthly", "Quarterly", "Yearly", "Once"];

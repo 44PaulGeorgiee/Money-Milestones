@@ -3,8 +3,10 @@
 import { CheckCircle2, CircleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 
-type Toast = { id: number; message: string; tone: "success" | "error" };
-type ToastApi = { notify: (message: string, tone?: Toast["tone"]) => void };
+/** Optional button on a toast, e.g. Undo. */
+export type ToastAction = { label: string; onClick: () => void };
+type Toast = { id: number; message: string; tone: "success" | "error"; action?: ToastAction };
+type ToastApi = { notify: (message: string, tone?: Toast["tone"], action?: ToastAction) => void };
 
 const ToastContext = createContext<ToastApi>({ notify: () => {} });
 
@@ -18,10 +20,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const notify = useCallback(
-    (message: string, tone: Toast["tone"] = "success") => {
+    (message: string, tone: Toast["tone"] = "success", action?: ToastAction) => {
       const id = nextId.current++;
-      setToasts((t) => [...t.slice(-2), { id, message, tone }]);
-      window.setTimeout(() => dismiss(id), tone === "error" ? 6000 : 3000);
+      setToasts((t) => [...t.slice(-2), { id, message, tone, action }]);
+      // Toasts with a button (Undo) stay long enough to reach it.
+      window.setTimeout(() => dismiss(id), tone === "error" || action ? 7000 : 3000);
     },
     [dismiss],
   );
@@ -46,6 +49,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <CheckCircle2 aria-hidden className="size-4 shrink-0 text-good" />
             )}
             <span>{t.message}</span>
+            {t.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  dismiss(t.id);
+                  t.action!.onClick();
+                }}
+                className="ml-1 rounded-lg px-2 py-0.5 text-sm font-semibold text-brand hover:bg-brand-soft"
+              >
+                {t.action.label}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label="Dismiss"

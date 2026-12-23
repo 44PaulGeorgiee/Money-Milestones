@@ -44,6 +44,9 @@ export type Currency = {
   symbol: string;
   fx_rate_to_php: number;
   is_base: boolean;
+  /** When this rate was set (the provider's time for API rates). */
+  rate_as_of: string;
+  rate_source: "manual" | "api";
 } & Timestamps;
 
 export type Account = {
@@ -72,6 +75,8 @@ export type Category = {
   color: string | null;
   sort_order: number;
   is_archived: boolean;
+  /** Needs / Wants / Savings for expense categories; null for income. */
+  budget_group: "Needs" | "Wants" | "Savings" | null;
 } & Timestamps;
 
 export type Subcategory = {
@@ -109,7 +114,9 @@ export type Budget = {
   id: string;
   user_id: string;
   month: string;
-  category_id: string;
+  /** Needs / Wants / Savings. With no category the budget covers the whole group. */
+  budget_group: "Needs" | "Wants" | "Savings";
+  category_id: string | null;
   subcategory_id: string | null;
   limit_amount: number;
   notes: string | null;
@@ -209,7 +216,8 @@ export type BudgetStatusRow = {
   id: string;
   user_id: string;
   month: string;
-  category_id: string;
+  /** null for a whole-group budget (category_name is then the group's name). */
+  category_id: string | null;
   category_name: string;
   category_icon: string | null;
   subcategory_id: string | null;
@@ -220,6 +228,7 @@ export type BudgetStatusRow = {
   remaining: number;
   pct_used: number;
   status: BudgetHealth;
+  budget_group: "Needs" | "Wants" | "Savings";
 };
 
 export type SavingsGoalProgress = {
@@ -250,6 +259,7 @@ export type InvestmentHolding = {
   quantity: number;
   avg_buy_price_usd: number;
   current_price_usd: number;
+  /** The USD→PHP rate when bought (cost rate). 1 for PH stocks. */
   fx_rate_usd_to_php: number;
   /** null for PH stocks */
   cost_basis_usd: number | null;
@@ -264,6 +274,14 @@ export type InvestmentHolding = {
   notes: string | null;
   /** 'PHP' for PH stocks (prices in the *_usd columns are pesos), else 'USD'. */
   quote_currency: "PHP" | "USD";
+  /** Rate the value uses: today's USD rate from Settings (1 for PH stocks). */
+  fx_rate_current: number;
+  /** When that rate was set; null for PH stocks. */
+  fx_rate_as_of: string | null;
+  /** Gain from the asset's price moving, at today's rate. */
+  price_gain_php: number;
+  /** Gain from the peso moving against the dollar since you bought. */
+  fx_gain_php: number;
 };
 
 /** Shared PSE price list (no user_id). Signed-in users can read it, nobody writes via the API. */
@@ -300,7 +318,7 @@ export type Database = {
   public: {
     Tables: {
       profiles: TableDef<Profile, Insertable<Profile, "display_name" | "base_currency" | "timezone">>;
-      config_currencies: TableDef<Currency, Insertable<Currency, "user_id" | "symbol" | "is_base">>;
+      config_currencies: TableDef<Currency, Insertable<Currency, "user_id" | "symbol" | "is_base" | "rate_as_of" | "rate_source">>;
       accounts: TableDef<
         Account,
         Insertable<
@@ -321,7 +339,7 @@ export type Database = {
       >;
       categories: TableDef<
         Category,
-        Insertable<Category, "id" | "user_id" | "icon" | "color" | "sort_order" | "is_archived">
+        Insertable<Category, "id" | "user_id" | "icon" | "color" | "sort_order" | "is_archived" | "budget_group">
       >;
       subcategories: TableDef<
         Subcategory,
@@ -352,7 +370,7 @@ export type Database = {
       >;
       budgets: TableDef<
         Budget,
-        Insertable<Budget, "id" | "user_id" | "subcategory_id" | "notes">
+        Insertable<Budget, "id" | "user_id" | "category_id" | "subcategory_id" | "notes">
       >;
       recurring_items: TableDef<
         RecurringItem,

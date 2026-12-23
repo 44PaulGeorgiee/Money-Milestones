@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   PiggyBank,
   Plus,
+  Scale,
   Settings,
   Target,
   Wrench,
@@ -18,12 +19,14 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { QuickAddButton } from "./quick-add/quick-add-button";
 import { cx } from "./ui";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/net-worth", label: "Net worth", icon: Scale },
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/wallets", label: "Wallets", icon: Wallet },
   { href: "/budgets", label: "Budgets", icon: PiggyBank },
@@ -130,13 +133,12 @@ export function BottomNav({ pathname }: { pathname: string | null }) {
         className="pb-safe fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-border bg-surface/95 px-1 pt-1 backdrop-blur lg:hidden"
       >
         {primary.slice(0, 2).map(tab)}
-        <Link
-          href="/transactions#add"
-          aria-label="Add transaction"
-          className="mx-1 -mt-5 flex size-12 shrink-0 items-center justify-center rounded-full bg-brand text-brand-fg shadow-lg"
+        <QuickAddButton
+          label="Add transaction"
+          className="mx-1 -mt-5 flex size-14 shrink-0 items-center justify-center rounded-full bg-brand text-brand-fg shadow-lg active:scale-95"
         >
-          <Plus aria-hidden className="size-6" />
-        </Link>
+          <Plus aria-hidden className="size-7" />
+        </QuickAddButton>
         {primary.slice(2).map(tab)}
         <button
           type="button"

@@ -141,3 +141,24 @@ test("evaluateExpression keeps the requested decimals (crypto quantities)", () =
   assert.equal(evaluateExpression("58.512345", 6), 58.512345);
   assert.equal(evaluateExpression("1,250.50", 8), 1250.5);
 });
+
+test("PH wallet and broker presets are recognised by name (PNB, DragonFi, GoTrade, COL, Coins.ph)", () => {
+  const brokers: ParserContext = {
+    ...ctx,
+    accounts: [
+      ...ctx.accounts,
+      { id: "pnb", name: "PNB Savings", institution: "PNB", account_type: "Bank", currency_code: "PHP" },
+      { id: "dragonfi", name: "DragonFi", institution: "DragonFi", account_type: "Investment", currency_code: "PHP" },
+      { id: "gotrade", name: "GoTrade", institution: "GoTrade", account_type: "Investment", currency_code: "USD" },
+      { id: "col", name: "COL Financial", institution: "COL Financial", account_type: "Investment", currency_code: "PHP" },
+      { id: "coins", name: "Coins.ph", institution: "Coins.ph", account_type: "E-Wallet", currency_code: "PHP" },
+    ],
+  };
+  assert.equal(parseQuickEntry("transfer 5000 pnb to dragon fi", brokers).to_account_id, "dragonfi");
+  assert.equal(parseQuickEntry("transfer 5000 pnb to dragon fi", brokers).account_id, "pnb");
+  const go = parseQuickEntry("fees 2 go trade", brokers);
+  assert.equal(go.account_id, "gotrade");
+  assert.equal(go.currency_code, "USD", "a USD broker's entries default to USD");
+  assert.equal(parseQuickEntry("cash in 1000 col", brokers).to_account_id ?? parseQuickEntry("cash in 1000 col", brokers).account_id, "col");
+  assert.equal(parseQuickEntry("load 100 coins.ph", brokers).account_id, "coins");
+});

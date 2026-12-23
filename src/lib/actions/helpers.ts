@@ -4,9 +4,14 @@ import { revalidatePath } from "next/cache";
 import { evaluateExpression } from "../calc";
 import { isISODate } from "../dates";
 
-export type ActionResult = { ok: true; message?: string; at: number } | { ok: false; error: string; at: number };
+/** Small values an action hands back to the client (e.g. the new row's id, for Undo). */
+export type ActionData = Record<string, string | number | boolean | null>;
 
-export const ok = (message?: string): ActionResult => ({ ok: true, message, at: Date.now() });
+export type ActionResult =
+  | { ok: true; message?: string; at: number; data?: ActionData }
+  | { ok: false; error: string; at: number };
+
+export const ok = (message?: string, data?: ActionData): ActionResult => ({ ok: true, message, at: Date.now(), data });
 export const fail = (error: string): ActionResult => ({ ok: false, error, at: Date.now() });
 
 /** Thrown by field readers; caught by `run` and returned as a form error. */
