@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ActionButton } from "@/components/action-form";
 import { Dialog } from "@/components/dialog";
+import { WalletLogo } from "@/components/wallet-logo";
 import { AccountForm } from "@/components/forms/account-form";
 import {
   Badge,
@@ -65,7 +66,8 @@ function AccountCard({ a, today, currencies }: { a: AccountBalance; today: strin
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        <WalletLogo institution={a.institution} name={a.name} type={a.account_type} />
+        <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{a.name}</p>
           <div className="mt-1 flex flex-wrap gap-1">
             {a.institution ? <Badge>{a.institution}</Badge> : null}

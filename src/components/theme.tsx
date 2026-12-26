@@ -21,7 +21,7 @@ export function ThemeToggle() {
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
       aria-label="Toggle light or dark theme"
       title="Toggle theme"
-      className="rounded-xl p-2 text-muted hover:bg-surface-2 hover:text-text"
+      className="rounded-full p-2 text-muted hover:bg-surface-2 hover:text-text"
     >
       <Moon aria-hidden className="size-4 dark:hidden" />
       <Sun aria-hidden className="hidden size-4 dark:block" />

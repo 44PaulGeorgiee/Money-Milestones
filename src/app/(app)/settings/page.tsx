@@ -50,7 +50,7 @@ function CategoryList({ title, categories, subcategories }: { title: string; cat
   return (
     <div>
       <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
-      <ul className="divide-y divide-border rounded-xl border border-border">
+      <ul className="divide-y divide-border rounded-2xl border border-border">
         {categories.map((c) => {
           const subs = subcategories.filter((s) => s.category_id === c.id);
           return (

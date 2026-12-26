@@ -260,7 +260,7 @@ export function InvestmentForm({
         </p>
       ) : null}
       {!initial ? (
-        <div className="space-y-2 rounded-xl bg-surface-2 p-3">
+        <div className="space-y-2 rounded-2xl bg-surface-2 p-3">
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"

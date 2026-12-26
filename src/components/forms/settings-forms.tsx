@@ -114,8 +114,8 @@ export function DisplayCurrencyPicker({
               onClick={() => pick(o.code)}
               title={o.name}
               className={cx(
-                "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium transition disabled:opacity-60",
-                on ? "border-brand bg-brand text-brand-fg" : "border-border bg-surface hover:bg-surface-2",
+                "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-medium transition disabled:opacity-60",
+                on ? "border-tile bg-tile text-tile-fg" : "border-border bg-surface hover:bg-surface-2",
               )}
             >
               {on ? <Check aria-hidden className="size-3.5" /> : null}
@@ -128,7 +128,7 @@ export function DisplayCurrencyPicker({
           type="button"
           aria-expanded={adding}
           onClick={() => setAdding((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border px-3 py-2 text-sm font-medium text-muted transition hover:bg-surface-2"
+          className="inline-flex items-center gap-1.5 rounded-2xl border border-dashed border-border px-3 py-2 text-sm font-medium text-muted transition hover:bg-surface-2"
         >
           <Plus aria-hidden className="size-3.5" /> Add a currency
         </button>

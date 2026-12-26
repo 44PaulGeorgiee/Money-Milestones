@@ -56,8 +56,8 @@ export function SidebarLinks({ pathname }: { pathname: string | null }) {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cx(
-                "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition",
-                active ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-surface-2 hover:text-text",
+                "flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition",
+                active ? "bg-tile text-tile-fg shadow-sm" : "text-muted hover:bg-surface-2 hover:text-text",
               )}
             >
               <Icon aria-hidden className="size-4" />
@@ -91,8 +91,8 @@ export function BottomNav({ pathname }: { pathname: string | null }) {
         aria-current={active ? "page" : undefined}
         onClick={() => setMoreOpen(false)}
         className={cx(
-          "flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px]",
-          active ? "font-medium text-brand" : "text-muted",
+          "flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-semibold",
+          active ? "text-brand" : "text-muted",
         )}
       >
         <Icon aria-hidden className="size-5" />
@@ -109,7 +109,7 @@ export function BottomNav({ pathname }: { pathname: string | null }) {
       {moreOpen ? (
         <div
           id="more-menu"
-          className="fixed inset-x-3 bottom-[4.5rem] z-40 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface p-2 shadow-xl lg:hidden"
+          className="fixed inset-x-3 bottom-[4.75rem] z-40 grid grid-cols-3 gap-1.5 rounded-3xl border border-border bg-surface p-2 shadow-xl lg:hidden"
         >
           {more.map(({ href, label, icon: Icon }) => (
             <Link
@@ -118,8 +118,8 @@ export function BottomNav({ pathname }: { pathname: string | null }) {
               onClick={() => setMoreOpen(false)}
               aria-current={isActive(pathname, href) ? "page" : undefined}
               className={cx(
-                "flex flex-col items-center gap-1 rounded-xl px-2 py-3 text-xs",
-                isActive(pathname, href) ? "bg-brand-soft text-brand" : "hover:bg-surface-2",
+                "flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-xs font-semibold",
+                isActive(pathname, href) ? "bg-tile text-tile-fg" : "hover:bg-surface-2",
               )}
             >
               <Icon aria-hidden className="size-5" />
@@ -135,7 +135,7 @@ export function BottomNav({ pathname }: { pathname: string | null }) {
         {primary.slice(0, 2).map(tab)}
         <QuickAddButton
           label="Add transaction"
-          className="mx-1 -mt-5 flex size-14 shrink-0 items-center justify-center rounded-full bg-brand text-brand-fg shadow-lg active:scale-95"
+          className="mx-1 -mt-6 flex size-14 shrink-0 items-center justify-center rounded-full bg-cta text-cta-fg shadow-lg ring-4 ring-bg active:scale-95"
         >
           <Plus aria-hidden className="size-7" />
         </QuickAddButton>
@@ -146,8 +146,8 @@ export function BottomNav({ pathname }: { pathname: string | null }) {
           aria-expanded={moreOpen}
           aria-controls="more-menu"
           className={cx(
-            "flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px]",
-            moreActive || moreOpen ? "font-medium text-brand" : "text-muted",
+            "flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-semibold",
+            moreActive || moreOpen ? "text-brand" : "text-muted",
           )}
         >
           <MoreHorizontal aria-hidden className="size-5" />

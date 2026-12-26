@@ -46,6 +46,10 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
   ) as SavingsGoalProgress[];
 
   const accounts = ref.accounts.filter((a) => !a.is_archived).map((a) => ({ id: a.id, name: a.name }));
+  const walletName = new Map(ref.accounts.map((a) => [a.id, a.name]));
+  const wallets = ref.accounts
+    .filter((a) => !a.is_archived && a.account_type !== "Investment")
+    .map((a) => ({ id: a.id, name: a.name, account_type: a.account_type, balance_php: Number(a.balance_php) }));
   const visible = goals.filter((g) => (showArchived ? g.status === "Archived" : g.status !== "Archived"));
   const active = goals.filter((g) => g.status === "Active");
   const tracked = goals.filter((g) => g.status !== "Archived");
@@ -156,11 +160,19 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
                   <dt className="text-muted">Months left</dt>
                   <dd>{g.months_left ?? "—"}</dd>
                 </div>
+                <div className="col-span-2">
+                  <dt className="text-muted">Kept in</dt>
+                  <dd>{g.account_id ? walletName.get(g.account_id) ?? "Archived wallet" : "No wallet yet (set on first Add money)"}</dd>
+                </div>
               </dl>
               <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-border pt-2">
                 {g.status !== "Archived" ? (
                   <Dialog title={`Contribute to ${g.name}`} trigger={<><PiggyBank aria-hidden className="size-3.5" /> Add money</>} triggerSize="sm">
-                    <ContributeForm goalId={g.id} suggested={g.required_monthly} />
+                    <ContributeForm
+                      goal={{ id: g.id, name: g.name, account_id: g.account_id, current_saved: Number(g.current_saved) }}
+                      wallets={wallets}
+                      suggested={g.required_monthly}
+                    />
                   </Dialog>
                 ) : null}
                 <Dialog title={`Edit ${g.name}`} trigger={<Pencil aria-hidden className="size-3.5" />} triggerLabel="Edit goal" triggerVariant="ghost" triggerSize="sm">

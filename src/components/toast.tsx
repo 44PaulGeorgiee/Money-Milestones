@@ -41,7 +41,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role={t.tone === "error" ? "alert" : "status"}
-            className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm shadow-lg"
+            className="pointer-events-auto flex max-w-md items-center gap-2 rounded-2xl border border-border bg-surface px-3 py-2 text-sm shadow-lg"
           >
             {t.tone === "error" ? (
               <CircleAlert aria-hidden className="size-4 shrink-0 text-critical" />

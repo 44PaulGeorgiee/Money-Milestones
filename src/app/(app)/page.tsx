@@ -1,22 +1,19 @@
 import {
+  ArrowRight,
   ArrowDownCircle,
   ArrowUpCircle,
   Banknote,
   CalendarClock,
   CreditCard,
-  Landmark,
-  LineChart,
-  Scale,
   Target,
   TrendingUp,
-  type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { QuickAddButton } from "@/components/quick-add/quick-add-button";
 import { BudgetVsActualChart } from "@/components/dashboard/budget-chart";
-import { buttonClass, Card, CardTitle, cx, EmptyState, PageHeader, PageSkeleton, ProgressBar, StatusPill } from "@/components/ui";
+import { buttonClass, Card, CardTitle, cx, EmptyState, PageHeader, PageSkeleton, ProgressBar, StatusPill, TileRow } from "@/components/ui";
 import { getDisplay, getProfile, getRefData, getToday, requireUser } from "@/lib/data";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import type { BudgetStatusRow } from "@/lib/database.types";
@@ -45,46 +42,6 @@ export default function DashboardPage() {
     >
       <DashboardContent />
     </Suspense>
-  );
-}
-
-function Kpi({
-  label,
-  value,
-  sub,
-  icon: Icon,
-  tone,
-  href,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  icon: LucideIcon;
-  tone?: "good" | "critical";
-  href?: string;
-}) {
-  const body = (
-    <>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">{label}</p>
-        <Icon aria-hidden className="size-4 text-muted" />
-      </div>
-      <p className={cx("tabular mt-1.5 truncate text-lg font-semibold sm:text-xl", tone === "good" && "text-good", tone === "critical" && "text-critical")}>
-        {value}
-      </p>
-      {sub ? <p className="tabular mt-0.5 truncate text-[11px] text-muted">{sub}</p> : null}
-    </>
-  );
-  return (
-    <Card className="p-3.5 sm:p-4">
-      {href ? (
-        <Link href={href} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-brand">
-          {body}
-        </Link>
-      ) : (
-        body
-      )}
-    </Card>
   );
 }
 
@@ -165,40 +122,68 @@ async function DashboardContent() {
         }
       />
 
-      <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Total assets" value={d.money(kpis.totalAssets)} icon={Landmark} sub="Wallets + investments + receivables" href="/wallets" />
-        <Kpi label="Total liabilities" value={d.money(kpis.totalLiabilities)} icon={CreditCard} sub="Cards + debts owed" tone={kpis.totalLiabilities > 0 ? "critical" : undefined} href="/debts" />
-        <Kpi
-          label="Net worth"
-          value={d.money(kpis.netWorth)}
-          icon={Scale}
-          tone={kpis.netWorth < 0 ? "critical" : undefined}
-          sub={netWorthSub}
-          href="/net-worth"
-        />
-        <Kpi
-          label="Total investments"
-          value={d.money(kpis.totalInvestments)}
-          icon={LineChart}
-          sub={holdings.length ? `${d.money(invGain, { signed: true })} unrealized` : "No holdings yet"}
-          href="/investments"
-        />
-        <Kpi label="Monthly income" value={d.money(kpis.monthlyIncome)} icon={ArrowDownCircle} tone="good" sub="Paid this month" href="/transactions?type=Income" />
-        <Kpi label="Monthly expenses" value={d.money(kpis.monthlyExpenses)} icon={ArrowUpCircle} sub="Paid this month" href="/transactions?type=Expense" />
-        <Kpi
-          label="Net cashflow"
-          value={d.money(kpis.monthlyNet, { signed: true })}
-          icon={TrendingUp}
-          tone={kpis.monthlyNet < 0 ? "critical" : kpis.monthlyNet > 0 ? "good" : undefined}
-          sub={kpis.monthlyIncome > 0 ? `${formatPct((kpis.monthlyNet / kpis.monthlyIncome) * 100, 0)} savings rate` : undefined}
-        />
-        <Kpi
-          label="Savings goals"
-          value={kpis.goalsProgressPct === null ? "—" : formatPct(kpis.goalsProgressPct)}
-          icon={Target}
-          sub={kpis.goalsTarget ? `${d.money(kpis.goalsSaved, { compact: true })} of ${d.money(kpis.goalsTarget, { compact: true })}` : "No goals yet"}
-          href="/goals"
-        />
+      <section aria-label="Key figures" className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        {/* Hero: net worth on solid green, like the investment card in the design. */}
+        <Card tone="tile" className="relative flex flex-col justify-between gap-5 overflow-hidden p-5 sm:p-6">
+          <span aria-hidden className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-white/8" />
+          <span aria-hidden className="pointer-events-none absolute -bottom-20 -left-10 size-44 rounded-full bg-accent/10" />
+          <div className="relative">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold tracking-wider text-tile-muted uppercase">Net worth</p>
+              <Link
+                href="/net-worth"
+                className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                Breakdown <ArrowRight aria-hidden className="size-3" />
+              </Link>
+            </div>
+            <p className="tabular mt-2 text-4xl font-extrabold tracking-tight sm:text-5xl">{d.money(kpis.netWorth)}</p>
+            <p className="tabular mt-1 text-xs text-tile-muted">{netWorthSub.replace(" · breakdown", "")}</p>
+          </div>
+          <dl className="relative grid grid-cols-3 gap-2">
+            {[
+              { label: "Own", value: d.money(kpis.totalAssets, { compact: true }), href: "/wallets" },
+              { label: "Owe", value: d.money(kpis.totalLiabilities, { compact: true }), href: "/debts" },
+              { label: "Investments", value: d.money(kpis.totalInvestments, { compact: true }), href: "/investments" },
+            ].map((x) => (
+              <Link
+                key={x.label}
+                href={x.href}
+                className="rounded-2xl bg-white/10 px-3 py-2.5 transition hover:bg-white/16 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <dt className="text-[11px] font-semibold text-tile-muted">{x.label}</dt>
+                <dd className="tabular mt-0.5 truncate text-sm font-bold sm:text-base">{x.value}</dd>
+              </Link>
+            ))}
+          </dl>
+          {holdings.length ? (
+            <p className="relative -mt-2 text-[11px] text-tile-muted">
+              Investments {d.money(invGain, { signed: true })} unrealized
+            </p>
+          ) : null}
+        </Card>
+
+        <div>
+          <h2 className="mb-2.5 text-xs font-bold tracking-wider uppercase">This month</h2>
+          <div className="grid gap-2">
+            <TileRow icon={ArrowDownCircle} label="Income" detail="Paid this month" value={d.money(kpis.monthlyIncome)} href="/transactions?type=Income" />
+            <TileRow icon={ArrowUpCircle} label="Expenses" detail="Paid this month" value={d.money(kpis.monthlyExpenses)} href="/transactions?type=Expense" />
+            <TileRow
+              icon={TrendingUp}
+              label="Net cashflow"
+              detail={kpis.monthlyIncome > 0 ? `${formatPct((kpis.monthlyNet / kpis.monthlyIncome) * 100, 0)} savings rate` : "Income minus expenses"}
+              value={d.money(kpis.monthlyNet, { signed: true })}
+              strong
+            />
+            <TileRow
+              icon={Target}
+              label="Savings goals"
+              detail={kpis.goalsTarget ? `${d.money(kpis.goalsSaved, { compact: true })} of ${d.money(kpis.goalsTarget, { compact: true })}` : "No goals yet"}
+              value={kpis.goalsProgressPct === null ? "—" : formatPct(kpis.goalsProgressPct)}
+              href="/goals"
+            />
+          </div>
+        </div>
       </section>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

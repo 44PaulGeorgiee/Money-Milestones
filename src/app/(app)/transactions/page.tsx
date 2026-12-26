@@ -143,7 +143,7 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
                   {selectedTypes.length ? selectedTypes.join(" + ") : "All types"}
                   <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted" />
                 </summary>
-                <fieldset className="absolute z-20 mt-1 grid w-56 gap-1 rounded-xl border border-border bg-surface p-2 shadow-lg">
+                <fieldset className="absolute z-20 mt-1 grid w-56 gap-1 rounded-2xl border border-border bg-surface p-2 shadow-lg">
                   <legend className="sr-only">Transaction types</legend>
                   {TX_TYPES.map((t) => (
                     <label key={t} className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-surface-2">
@@ -242,7 +242,7 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
                     const sign = tx.tx_type === "Transfer" ? 0 : txSign(tx.tx_type);
                     return (
                       <li key={tx.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:flex-nowrap">
-                        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-base">
+                        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-base">
                           {cat?.icon ?? (tx.tx_type === "Transfer" ? "↔" : tx.tx_type === "Income" ? "💰" : "•")}
                         </span>
                         <div className="min-w-0 flex-1">

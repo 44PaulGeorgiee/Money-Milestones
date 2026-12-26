@@ -20,7 +20,7 @@ function ChartTooltip({ active, payload }: { active?: boolean; payload?: Tooltip
   const row = payload[0].payload;
   const diff = row.budget - row.actual;
   return (
-    <div className="rounded-xl border border-border bg-surface px-3 py-2 text-xs shadow-lg">
+    <div className="rounded-2xl border border-border bg-surface px-3 py-2 text-xs shadow-lg">
       <p className="mb-1 font-semibold">{row.name}</p>
       {SERIES.map((s) => (
         <p key={s.key} className="flex items-center gap-2">

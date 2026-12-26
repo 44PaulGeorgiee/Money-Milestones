@@ -91,7 +91,7 @@ function QuickCalculator({ value, onChange, onClose }: { value: string; onChange
     else onChange(value + ({ "÷": "/", "×": "*", "−": "-" }[key] ?? key));
   };
   return (
-    <div className="mt-2 rounded-xl border border-border bg-surface-2 p-2" role="group" aria-label="Quick calculator">
+    <div className="mt-2 rounded-2xl border border-border bg-surface-2 p-2" role="group" aria-label="Quick calculator">
       <div className="mb-2 flex items-center justify-between px-1 text-sm">
         <span className="tabular truncate text-muted">{value || "0"}</span>
         <span className="tabular font-semibold">= {result === null ? "…" : result.toLocaleString("en-PH")}</span>
@@ -198,7 +198,7 @@ export function TransactionForm({
   );
 
   const amountValue = evaluateExpression(draft.amount);
-  const fx = draft.currency_code === "PHP" ? 1 : Number(draft.fx_rate_used || rates[draft.currency_code] || 0);
+  const fx = draft.currency_code === "PHP" ? 1 : Number(String(draft.fx_rate_used || rates[draft.currency_code] || 0).replace(/,/g, ""));
   const phpPreview = amountValue !== null && fx > 0 ? amountValue * fx : null;
 
   function applyParsed(text: string) {
@@ -293,7 +293,7 @@ export function TransactionForm({
   return (
     <div ref={containerRef} className="scroll-mt-20">
       {showParser ? (
-        <div className="mb-4 rounded-xl bg-brand-soft p-3">
+        <div className="mb-4 rounded-2xl bg-brand-soft p-3">
           <label htmlFor={id("phrase")} className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-brand">
             <Sparkles aria-hidden className="size-3.5" /> Talk to Tarsi
             <span className="font-normal text-muted">· works offline</span>
@@ -346,7 +346,7 @@ export function TransactionForm({
               onClick={() => changeType(t)}
               className={cx(
                 "rounded-full border px-3 py-1 text-xs font-medium",
-                draft.tx_type === t ? "border-brand bg-brand text-brand-fg" : "border-border hover:bg-surface-2",
+                draft.tx_type === t ? "border-tile bg-tile text-tile-fg" : "border-border hover:bg-surface-2",
               )}
             >
               {t}
@@ -565,7 +565,7 @@ export function TransactionForm({
                 id={id("receipt")}
                 onChange={(e) => onReceiptChange(e.target.files?.[0])}
               />
-              <label htmlFor={id("receipt")} className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-xs hover:bg-surface-2">
+              <label htmlFor={id("receipt")} className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-border px-3 py-1.5 text-xs hover:bg-surface-2">
                 {uploading ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Paperclip aria-hidden className="size-3.5" />}
                 {receiptName ? "Replace receipt" : "Attach receipt"}
               </label>

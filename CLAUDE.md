@@ -150,7 +150,10 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
 - `ActionForm` ignores a second submit while one is in flight (no duplicate transactions on double-click).
 - Supabase returns at most 1000 rows per request: totals and exports use `fetchAll()`
   (`lib/supabase/fetch-all.ts`, paged `.range()` with a unique `order`). Never rely on `.limit(n > 1000)`.
-- Unlinked by design: goal contributions don't move wallet money; editing an Investment Buy transaction doesn't
+- Goal contributions move wallet money: `contributeToGoal` records a Paid Transfer between the chosen wallet and the
+  goal's "Kept in" wallet (set on first contribution, or a new wallet named after the goal), then calls
+  `contribute_to_goal`; the transfer is deleted if that fails. No wallet chosen = only the saved amount changes.
+- Unlinked by design: editing or deleting a goal's Transfer doesn't change the goal's saved amount; editing an Investment Buy transaction doesn't
   change holdings; deleting a Mark Paid transaction doesn't roll back the due date.
 
 ### RLS rules

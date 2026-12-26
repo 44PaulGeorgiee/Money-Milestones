@@ -12,6 +12,8 @@ import { addPresetWallets, logBuyOrder, undoBuyOrder, type BuyUndo } from "@/lib
 import { saveTransaction, undoTransaction } from "@/lib/actions/transactions";
 import { evaluateExpression } from "@/lib/calc";
 import { ACCOUNT_TEMPLATES, QUICK_WALLET_PRESETS } from "@/lib/constants";
+import { WalletLogo } from "@/components/wallet-logo";
+import { formatAmountInput, groupDigits } from "@/lib/amount-input";
 import { addDays } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { parseQuickEntry, type ParsedTransaction } from "@/lib/parser";
@@ -137,7 +139,7 @@ function QuickAddPanel({
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="What are you logging?" className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1">
+      <div role="tablist" aria-label="What are you logging?" className="grid grid-cols-4 gap-1 rounded-2xl bg-surface-2 p-1">
         {MODES.map((m) => (
           <button
             key={m}
@@ -175,7 +177,7 @@ function QuickAddPanel({
       )}
 
       {walletsOpen ? (
-        <div className="rounded-xl border border-border p-3">
+        <div className="rounded-2xl border border-border p-3">
           <WalletPicker accounts={data.accounts} onDone={() => setWalletsOpen(false)} />
         </div>
       ) : null}
@@ -318,7 +320,7 @@ function EntryForm({
   function applyPreset(p: Preset) {
     if (p.tx_type !== mode) setMode(p.tx_type);
     lockMode();
-    setText(String(p.amount));
+    setText(groupDigits(String(p.amount)));
     setParsed(null);
     setPicked({
       account_id: p.account_id,
@@ -400,7 +402,7 @@ function EntryForm({
                 key={p.key}
                 type="button"
                 onClick={() => applyPreset(p)}
-                className="shrink-0 rounded-xl border border-border bg-surface px-3 py-1.5 text-left hover:border-brand hover:bg-brand-soft"
+                className="shrink-0 rounded-2xl border border-border bg-surface px-3 py-1.5 text-left hover:border-brand hover:bg-brand-soft"
               >
                 <span className="block text-sm font-medium">
                   {p.description ?? data.categories.find((c) => c.id === p.category_id)?.name ?? p.tx_type}
@@ -428,7 +430,15 @@ function EntryForm({
             id="qa-amount"
             ref={amountRef}
             value={text}
-            onChange={(e) => onText(e.target.value)}
+            onChange={(e) => {
+              const el = e.target;
+              const next = formatAmountInput(el.value, el.selectionStart ?? el.value.length);
+              if (next.value !== el.value) {
+                el.value = next.value;
+                el.setSelectionRange(next.caret, next.caret);
+              }
+              onText(next.value);
+            }}
             placeholder='320 or "grab 320 gcash"'
             autoComplete="off"
             autoCapitalize="off"
@@ -462,7 +472,7 @@ function EntryForm({
       <Section label={mode === "Income" ? "Into" : mode === "Transfer" ? "From" : "Paid with"}>
         <ChipRow
           name="from"
-          options={ranked.map((a) => ({ id: a.id, label: a.currency_code === "PHP" ? a.name : `${a.name} (${a.currency_code})` }))}
+          options={ranked.map((a) => ({ id: a.id, label: a.currency_code === "PHP" ? a.name : `${a.name} (${a.currency_code})`, icon: <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="sm" /> }))}
           value={accountId}
           onChange={(id) => pick({ account_id: id })}
           extra={
@@ -481,7 +491,7 @@ function EntryForm({
         <Section label="To">
           <ChipRow
             name="to"
-            options={ranked.filter((a) => a.id !== accountId).map((a) => ({ id: a.id, label: a.name }))}
+            options={ranked.filter((a) => a.id !== accountId).map((a) => ({ id: a.id, label: a.name, icon: <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="sm" /> }))}
             value={toAccountId}
             onChange={(id) => pick({ to_account_id: id })}
           />
@@ -659,7 +669,7 @@ function BuyForm({
       <Section label="Paid from">
         <ChipRow
           name="buy-from"
-          options={ranked.map((a) => ({ id: a.id, label: a.currency_code === "PHP" ? a.name : `${a.name} (${a.currency_code})` }))}
+          options={ranked.map((a) => ({ id: a.id, label: a.currency_code === "PHP" ? a.name : `${a.name} (${a.currency_code})`, icon: <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="sm" /> }))}
           value={accountId}
           onChange={setAccountPick}
           extra={
@@ -728,7 +738,7 @@ function ChipRow({
   allowNone = false,
 }: {
   name: string;
-  options: { id: string; label: string }[];
+  options: { id: string; label: string; icon?: ReactNode }[];
   value: string;
   onChange: (id: string) => void;
   max?: number;
@@ -751,10 +761,11 @@ function ChipRow({
             onClick={() => onChange(o.id)}
             className={cx(
               "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-sm transition",
-              on ? "border-brand bg-brand text-brand-fg" : "border-border hover:bg-surface-2",
+              on ? "border-tile bg-tile text-tile-fg" : "border-border hover:bg-surface-2",
             )}
           >
             {on ? <Check aria-hidden className="size-3.5" /> : null}
+            {o.icon}
             {o.label}
           </button>
         );
@@ -871,10 +882,11 @@ function WalletPicker({ accounts, onDone }: { accounts: TxRef["accounts"]; onDon
                     }
                     className={cx(
                       "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-sm",
-                      on ? "border-brand bg-brand text-brand-fg" : "border-border hover:bg-surface-2",
+                      on ? "border-tile bg-tile text-tile-fg" : "border-border hover:bg-surface-2",
                     )}
                   >
                     {on ? <Check aria-hidden className="size-3.5" /> : <Plus aria-hidden className="size-3.5" />}
+                    <WalletLogo name={l} type={typeOf(l)} size="sm" />
                     {l}
                     {usd ? <span className="text-[11px] opacity-80">USD</span> : null}
                   </button>

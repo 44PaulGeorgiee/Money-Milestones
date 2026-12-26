@@ -15,11 +15,13 @@ import { toTxRef } from "@/lib/tx-ref";
 
 function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-      <span aria-hidden className="flex size-8 items-center justify-center rounded-xl bg-brand text-sm font-bold text-brand-fg">
+    <Link href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+      <span aria-hidden className="flex size-9 items-center justify-center rounded-2xl bg-tile text-sm font-bold text-tile-fg">
         ₱
       </span>
-      <span>Tarsi</span>
+      <span>
+        Tarsi<span className="text-brand">.</span>
+      </span>
     </Link>
   );
 }
@@ -37,7 +39,7 @@ async function UserMenu() {
           type="submit"
           aria-label="Sign out"
           title="Sign out"
-          className="rounded-xl p-2 text-muted hover:bg-surface-2 hover:text-text"
+          className="rounded-full p-2 text-muted hover:bg-surface-2 hover:text-text"
         >
           <LogOut aria-hidden className="size-4" />
         </button>
@@ -96,11 +98,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <ActiveSidebarLinks />
           </Suspense>
         </nav>
-        <p className="px-3 text-[11px] text-muted">Amounts in ₱ PHP unless noted.</p>
+        <p className="rounded-2xl bg-brand-soft px-3 py-2.5 text-[11px] font-medium text-brand">Amounts in ₱ PHP unless noted.</p>
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-bg/90 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 bg-bg/85 px-4 backdrop-blur sm:px-6">
           <div className="lg:hidden">
             <Logo />
           </div>
@@ -108,10 +110,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-1">
             <QuickAddButton
               label="Quick add (N)"
-              className="mr-1 hidden items-center gap-1.5 rounded-xl bg-brand px-3 py-1.5 text-sm font-medium text-brand-fg hover:opacity-90 lg:inline-flex"
+              className="mr-1 hidden items-center gap-1.5 rounded-full bg-cta px-4 py-2 text-sm font-semibold text-cta-fg shadow-sm hover:brightness-110 lg:inline-flex"
             >
               <Plus aria-hidden className="size-4" /> Add
-              <kbd className="rounded border border-brand-fg/30 px-1 text-[10px] opacity-80">N</kbd>
+              <kbd className="rounded-md border border-current/30 px-1 text-[10px] opacity-80">N</kbd>
             </QuickAddButton>
             <ThemeToggle />
             <Suspense fallback={<Skeleton className="h-8 w-24" />}>
@@ -119,7 +121,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </Suspense>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pb-10">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-28 sm:px-6 lg:pb-12">{children}</main>
       </div>
 
       <Suspense fallback={<BottomNav pathname={null} />}>

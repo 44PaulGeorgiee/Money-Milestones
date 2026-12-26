@@ -103,7 +103,7 @@ export function AccountForm({ currencies, initial }: { currencies: string[]; ini
       </div>
 
       {isCard ? (
-        <div className="space-y-3 rounded-xl bg-surface-2 p-3">
+        <div className="space-y-3 rounded-2xl bg-surface-2 p-3">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="opening_is_owed" defaultChecked={!initial || opening < 0} className="size-4 accent-[var(--brand)]" />
             Opening amount is what I currently owe

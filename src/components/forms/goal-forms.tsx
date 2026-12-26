@@ -81,38 +81,120 @@ export function GoalForm({ accounts, today, initial }: { accounts: Acct[]; today
   );
 }
 
-export function ContributeForm({ goalId, suggested }: { goalId: string; suggested: number | null }) {
+export type GoalWallet = { id: string; name: string; account_type: string; balance_php: number };
+export type ContributeGoal = { id: string; name: string; account_id: string | null; current_saved: number };
+
+const SPENDABLE = ["E-Wallet", "Bank", "Cash"];
+
+/** The wallet money most likely comes from: the richest spendable wallet that isn't the goal's own. */
+function defaultWallet(wallets: GoalWallet[], kept: string | null): string {
+  const pick = wallets
+    .filter((w) => w.id !== kept && SPENDABLE.includes(w.account_type))
+    .sort((a, b) => b.balance_php - a.balance_php)[0];
+  return pick?.id ?? wallets.find((w) => w.id !== kept)?.id ?? "";
+}
+
+export function ContributeForm({
+  goal,
+  wallets,
+  suggested,
+}: {
+  goal: ContributeGoal;
+  wallets: GoalWallet[];
+  suggested: number | null;
+}) {
   const [direction, setDirection] = useState<"add" | "withdraw">("add");
+  const [amountText, setAmountText] = useState(suggested ? suggested.toFixed(2) : "");
+  const [wallet, setWallet] = useState(() => defaultWallet(wallets, goal.account_id));
+  const [goalWallet, setGoalWallet] = useState("new");
+  const add = direction === "add";
+  const amount = evaluateExpression(amountText) ?? 0;
+  const byId = new Map(wallets.map((w) => [w.id, w]));
+  const kept = goal.account_id ? byId.get(goal.account_id) ?? null : null;
+  const other = wallet ? byId.get(wallet) ?? null : null;
+  const needsHome = !goal.account_id && !!other;
+  const home = needsHome ? (goalWallet === "new" ? { name: goal.name, id: "new" } : byId.get(goalWallet) ?? null) : kept;
+  const moves = !!other && !!home && other.id !== home.id;
+  const p = `c-${goal.id}`;
+
+  let hint: string;
+  let warn: string | null = null;
+  if (!other) hint = "No wallet changes. Only the goal's saved amount changes.";
+  else if (!moves) hint = `Already in ${other.name}. Only the goal's saved amount changes.`;
+  else if (add) {
+    hint = `${formatPHP(amount)} moves from ${other.name} to ${home!.name}.`;
+    if (other.account_type !== "Credit Card" && amount > other.balance_php + 0.005) {
+      warn = `${other.name} only has ${formatPHP(other.balance_php)}.`;
+    }
+  } else hint = `${formatPHP(amount)} moves from ${home!.name} back to ${other.name}.`;
+  if (!add && amount > goal.current_saved + 0.005) warn = `Only ${formatPHP(goal.current_saved)} is saved in this goal.`;
+
   return (
     <ActionForm action={contributeToGoal}>
-      <input type="hidden" name="goal_id" value={goalId} />
+      <input type="hidden" name="goal_id" value={goal.id} />
       <input type="hidden" name="direction" value={direction} />
-      <div role="radiogroup" aria-label="Direction" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1">
+      <div role="radiogroup" aria-label="Direction" className="grid grid-cols-2 gap-1 rounded-full bg-surface-2 p-1">
         {(["add", "withdraw"] as const).map((d) => (
           <button
             key={d}
             type="button"
             role="radio"
             aria-checked={direction === d}
-            onClick={() => setDirection(d)}
-            className={cx("rounded-lg py-1.5 text-xs font-medium", direction === d ? "bg-surface shadow-sm" : "text-muted")}
+            onClick={() => {
+              setDirection(d);
+              setWallet(defaultWallet(wallets, goal.account_id));
+            }}
+            className={cx(
+              "rounded-full py-1.5 text-xs font-semibold",
+              direction === d ? "bg-tile text-tile-fg shadow-sm" : "text-muted hover:text-text",
+            )}
           >
             {d === "add" ? "Add money" : "Withdraw"}
           </button>
         ))}
       </div>
-      <Field label="Amount (₱)" htmlFor={`c-${goalId}`}>
+      <Field label="Amount (₱)" htmlFor={`${p}-amount`}>
         <Input
-          id={`c-${goalId}`}
+          id={`${p}-amount`}
           name="amount"
           inputMode="decimal"
-          defaultValue={suggested ? suggested.toFixed(2) : ""}
+          value={amountText}
+          onChange={(e) => setAmountText(e.target.value)}
           required
           autoFocus
         />
       </Field>
+      <Field label={add ? "Take the money from" : "Put the money back in"} htmlFor={`${p}-wallet`}>
+        <Select id={`${p}-wallet`} name="wallet" value={wallet} onChange={(e) => setWallet(e.target.value)}>
+          {wallets.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name} · {formatPHP(w.balance_php)}
+              {w.id === goal.account_id ? " (this goal's wallet)" : ""}
+            </option>
+          ))}
+          <option value="">{add ? "Not from a wallet (interest, a correction)" : "Don't move money (a correction)"}</option>
+        </Select>
+      </Field>
+      {needsHome ? (
+        <Field label="Keep this goal's money in" htmlFor={`${p}-home`}>
+          <Select id={`${p}-home`} name="goal_wallet" value={goalWallet} onChange={(e) => setGoalWallet(e.target.value)}>
+            <option value="new">New wallet: {goal.name}</option>
+            {wallets
+              .filter((w) => w.id !== wallet)
+              .map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+          </Select>
+        </Field>
+      ) : null}
+      <p className="rounded-2xl bg-brand-soft px-3 py-2 text-sm" aria-live="polite">
+        {hint}
+        {warn ? <span className="mt-1 block font-semibold text-critical">{warn}</span> : null}
+      </p>
       <div className="flex justify-end">
-        <SubmitButton>{direction === "add" ? "Add to goal" : "Withdraw"}</SubmitButton>
+        <SubmitButton>{add ? "Add to goal" : "Withdraw"}</SubmitButton>
       </div>
     </ActionForm>
   );

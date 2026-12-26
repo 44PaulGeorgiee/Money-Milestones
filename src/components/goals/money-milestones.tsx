@@ -88,7 +88,7 @@ export function MoneyMilestones({
                     <h3 className="text-sm font-semibold">
                       <span
                         aria-hidden
-                        className="mr-1.5 inline-grid size-6 place-items-center rounded-md bg-surface-2 text-xs font-bold"
+                        className="mr-1.5 inline-grid size-7 place-items-center rounded-2xl bg-tile text-xs font-bold text-tile-fg"
                       >
                         {m.key}
                       </span>

@@ -30,6 +30,7 @@ export type AccountIn = {
   id: string;
   name: string;
   account_type: string;
+  institution?: string | null;
   currency_code: string;
   balance: number;
   balance_php: number;
@@ -93,6 +94,8 @@ export type Line = {
   group: GroupKey;
   name: string;
   detail: string | null;
+  /** Set on wallet lines, for the wallet's logo. */
+  wallet?: { institution: string | null; type: string };
   /** Amount in its own currency (holdings: quantity × price). */
   original: number;
   currency: string;
@@ -234,6 +237,7 @@ export function buildNetWorth(input: {
       key: `acct-${a.id}`,
       group: liability ? "cards" : a.account_type === "Investment" ? "broker-cash" : "wallets",
       name: a.name,
+      wallet: { institution: a.institution ?? null, type: a.account_type },
       detail: liability && a.account_type !== "Credit Card" ? `${a.account_type} (overdrawn)` : a.account_type,
       original: Math.abs(Number(a.balance)),
       currency: a.currency_code,

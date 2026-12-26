@@ -1,4 +1,5 @@
 import { Scale } from "lucide-react";
+import { WalletLogo } from "@/components/wallet-logo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -233,6 +234,9 @@ function LineRow({ line: l, tz, money }: { line: Line; tz: string; money: Displa
   return (
     <tr>
       <th scope="row" className="px-4 py-2 text-left font-normal">
+        {l.wallet ? (
+          <WalletLogo institution={l.wallet.institution} name={l.name} type={l.wallet.type} size="sm" className="mr-2 inline-block align-[-5px]" />
+        ) : null}
         <span className="font-medium">{l.name}</span>
         {l.detail ? <span className="ml-1.5 text-xs text-muted">{l.detail}</span> : null}
       </th>
