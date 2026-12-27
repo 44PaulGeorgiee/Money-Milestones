@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanKey, normalizeSupabaseUrl } from "./env.ts";
+import { cleanKey, normalizeSupabaseUrl, siteUrl } from "./env.ts";
 
 test("normalizeSupabaseUrl keeps a plain project URL", () => {
   assert.equal(normalizeSupabaseUrl("https://abcdefghijklmnopqrst.supabase.co"), "https://abcdefghijklmnopqrst.supabase.co");
@@ -32,4 +32,16 @@ test("cleanKey trims and rejects placeholders", () => {
   assert.equal(cleanKey("sb_publishable_placeholder"), null);
   assert.equal(cleanKey(""), null);
   assert.equal(cleanKey(undefined), null);
+});
+
+test("siteUrl: explicit value, then Vercel's own URLs, then localhost", () => {
+  assert.equal(siteUrl({ NEXT_PUBLIC_SITE_URL: "https://tarsi.example.com/" }), "https://tarsi.example.com");
+  assert.equal(siteUrl({ VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "tarsi.vercel.app" }), "https://tarsi.vercel.app");
+  assert.equal(
+    siteUrl({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: "tarsi-git-fix-me.vercel.app", VERCEL_URL: "tarsi-abc123.vercel.app" }),
+    "https://tarsi-git-fix-me.vercel.app",
+  );
+  assert.equal(siteUrl({ VERCEL_ENV: "preview", VERCEL_URL: "tarsi-abc123.vercel.app" }), "https://tarsi-abc123.vercel.app");
+  assert.equal(siteUrl({ VERCEL_ENV: "development" }), "http://localhost:3000");
+  assert.equal(siteUrl({}), "http://localhost:3000");
 });

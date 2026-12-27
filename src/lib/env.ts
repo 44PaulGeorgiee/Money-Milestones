@@ -65,6 +65,31 @@ export function serverSecretKey() {
   return cleanKey(process.env.SUPABASE_SECRET_KEY) ?? cleanKey(process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-export function siteUrl() {
-  return (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
+/** Server-only exchangerate-api.com key; null uses the free open.er-api.com endpoint. */
+export function fxApiKey() {
+  return cleanKey(process.env.FX_API_KEY);
+}
+
+/** Server-only CoinGecko Demo API key (`CG-…`). */
+export function coingeckoApiKey() {
+  return cleanKey(process.env.COINGECKO_API_KEY);
+}
+
+/**
+ * Base URL for auth email links (server-side). Order:
+ * 1. NEXT_PUBLIC_SITE_URL when set (custom domain).
+ * 2. On Vercel, its system variables (no setup needed): the production domain in Production,
+ *    the branch URL in Preview, so preview sign-up links don't land on production.
+ * 3. http://localhost:3000.
+ */
+export function siteUrl(env: Record<string, string | undefined> = process.env) {
+  const host = (v: string | undefined) => (v?.trim() ? `https://${v.trim().replace(/^https?:\/\//, "")}` : "");
+  const explicit = env.NEXT_PUBLIC_SITE_URL?.trim();
+  const vercel =
+    env.VERCEL_ENV === "production"
+      ? host(env.VERCEL_PROJECT_PRODUCTION_URL)
+      : env.VERCEL_ENV === "preview"
+        ? host(env.VERCEL_BRANCH_URL) || host(env.VERCEL_URL)
+        : "";
+  return (explicit || vercel || "http://localhost:3000").replace(/\/+$/, "");
 }

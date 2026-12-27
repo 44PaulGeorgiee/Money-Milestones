@@ -377,3 +377,24 @@ test("budget groups: Needs/Wants/Savings budgets add up their categories", async
   await as(U2, `delete from transactions where tx_date = ${m} and account_id = $1 and amount in (3000, 8000, 9999, 2500, 1000, 4000)`, [acct]);
   await as(U2, "delete from categories where name = 'Emergency Fund'");
 });
+
+test("rate limits: counted per user and bucket, blocked after the max, counters hidden from clients", async () => {
+  const U1 = "33333333-3333-3333-3333-333333333333"; // fresh users (earlier tests delete some)
+  const U2 = "44444444-4444-4444-4444-444444444444";
+  await db.exec(`insert into auth.users (id, email) values ('${U1}', 'rl1@example.com'), ('${U2}', 'rl2@example.com')`);
+  const take = async (user, bucket) => (await one(user, "select public.take_rate_limit($1, 3, 600) as wait", [bucket])).wait;
+  assert.deepEqual([await take(U1, "t"), await take(U1, "t"), await take(U1, "t")], [0, 0, 0]);
+  const wait = await take(U1, "t");
+  assert.ok(wait > 0 && wait <= 600, `4th hit waits, got ${wait}`);
+  assert.equal(await take(U1, "other"), 0, "buckets are separate");
+  assert.equal(await take(U2, "t"), 0, "users are separate");
+
+  // An expired window starts over.
+  await db.exec(`update rate_limits set window_start = now() - interval '11 minutes' where user_id = '${U1}' and bucket = 't'`);
+  assert.equal(await take(U1, "t"), 0);
+
+  await assert.rejects(as(U1, "select * from rate_limits"), /permission denied/);
+  await assert.rejects(as(U1, "delete from rate_limits"), /permission denied/);
+  await assert.rejects(as(null, "select public.take_rate_limit('t', 3, 600)"), /permission denied/);
+  await assert.rejects(as(U1, "select public.take_rate_limit('t', 0, 600)"), /Invalid rate limit/);
+});

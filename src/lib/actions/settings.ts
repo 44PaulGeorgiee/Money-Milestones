@@ -7,6 +7,9 @@ import { isBudgetGroup } from "../budget-groups";
 import { DISPLAY_COOKIE } from "../display";
 import { ratesNeedRefresh } from "../net-worth";
 import { createAdminClient } from "../supabase/admin";
+import { fxApiKey } from "../env";
+import { LIMITS, retryMessage, takeRateLimit } from "../rate-limit";
+import { confirmIdentity } from "../reauth";
 import {
   type ActionResult,
   dbError,
@@ -91,7 +94,7 @@ export async function deleteCurrency(code: string): Promise<ActionResult> {
  */
 /** Latest rates from the provider: units of each currency per 1 PHP, plus the provider's publish time. */
 async function providerRates(): Promise<{ rates: Record<string, number>; asOf: string } | { error: string }> {
-  const key = process.env.FX_API_KEY;
+  const key = fxApiKey();
   const url = key
     ? `https://v6.exchangerate-api.com/v6/${encodeURIComponent(key)}/latest/PHP`
     : "https://open.er-api.com/v6/latest/PHP";
@@ -122,6 +125,8 @@ export async function addCurrency(_prev: ActionResult | null, fd: FormData): Pro
     const code = (str(fd, "code", { required: true, label: "Currency" }) ?? "").trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(code)) throw new FieldError("Use a 3-letter code, e.g. HKD");
     if (code === "PHP") return fail("PHP is already the base currency");
+    const wait = await takeRateLimit(supabase, LIMITS.fxManual);
+    if (wait) return fail(retryMessage(wait));
     const got = await providerRates();
     if ("error" in got) return fail(got.error);
     const perPhp = got.rates[code];
@@ -176,6 +181,10 @@ export async function fetchLatestRates(onlyIfStale = false): Promise<ActionResul
     if (error) return fail(dbError(error));
     if (!currencies?.length) return ok(onlyIfStale ? undefined : "Only PHP is set up: nothing to update");
     if (onlyIfStale && !ratesNeedRefresh(currencies, currencies.map((c) => c.code), Date.now())) return ok();
+    // The provider publishes once a day, so a rate can stay "old" after a refresh: the auto
+    // refresh is capped at one call an hour, and "Update now" at a few per 10 minutes.
+    const wait = await takeRateLimit(supabase, onlyIfStale ? LIMITS.fxAuto : LIMITS.fxManual);
+    if (wait) return onlyIfStale ? ok() : fail(retryMessage(wait));
 
     const got = await providerRates();
     if ("error" in got) return fail(got.error);
@@ -284,11 +293,19 @@ export async function updateProfile(_prev: ActionResult | null, fd: FormData): P
   });
 }
 
+/** The password typed to confirm Reset / Delete (not trimmed: spaces can be part of a password). */
+function passwordField(fd: FormData): string | null {
+  const v = fd.get("password");
+  return typeof v === "string" && v.length > 0 && v.length <= 200 ? v : null;
+}
+
 /** Deletes every row the user owns but keeps the login. */
 export async function resetMyData(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
   return run(async () => {
     if (str(fd, "confirm") !== "RESET") throw new FieldError('Type RESET to confirm');
-    const { supabase, userId } = await requireUser();
+    const { supabase, userId, email } = await requireUser();
+    const denied = await confirmIdentity(supabase, { userId, email }, passwordField(fd));
+    if (denied) return fail(denied);
     // Children first; RLS limits every delete to the caller's rows.
     for (const table of ["transactions", "budgets", "recurring_items", "savings_goals", "debts_receivables", "investments"] as const) {
       const { error } = await supabase.from(table).delete().eq("user_id", userId);
@@ -310,7 +327,9 @@ export async function resetMyData(_prev: ActionResult | null, fd: FormData): Pro
 export async function deleteMyAccount(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
   const result = await run(async () => {
     if (str(fd, "confirm") !== "DELETE") throw new FieldError("Type DELETE to confirm");
-    const { supabase, userId } = await requireUser();
+    const { supabase, userId, email } = await requireUser();
+    const denied = await confirmIdentity(supabase, { userId, email }, passwordField(fd));
+    if (denied) return fail(denied);
     // Check the server can delete the account BEFORE removing anything, so a
     // missing secret key never leaves an account without its receipts.
     let admin;

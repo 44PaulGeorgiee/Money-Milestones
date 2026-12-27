@@ -1,13 +1,13 @@
 import "server-only";
 
 import { buildSimplePriceUrl, parseSimplePrice } from "./crypto-prices";
-import { cleanKey } from "./env";
+import { coingeckoApiKey } from "./env";
 
 const DEMO_BASE = "https://api.coingecko.com/api/v3";
 
 /** Server-only CoinGecko Demo API key (`CG-…`), or null when not configured. */
 export function coingeckoKey(): string | null {
-  return cleanKey(process.env.COINGECKO_API_KEY);
+  return coingeckoApiKey();
 }
 
 export class CryptoPriceError extends Error {}

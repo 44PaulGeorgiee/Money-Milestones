@@ -7,6 +7,7 @@ import { requireUser } from "../data";
 import type { AssetType } from "../database.types";
 import { todayISO } from "../dates";
 import { needsPseUpdate, PSE_QUOTES_TABLE, type PseQuote, toPseQuote } from "../pse-quotes";
+import { LIMITS, retryMessage, takeRateLimit } from "../rate-limit";
 import {
   type ActionResult,
   bool,
@@ -186,6 +187,8 @@ export async function refreshCryptoPrices(onlyIfStale = false): Promise<ActionRe
     if (error) return fail(dbError(error));
     if (!holdings?.length) return ok(onlyIfStale ? undefined : "No crypto holdings to update");
     if (onlyIfStale && !holdings.some((h) => isPriceStale(h.price_updated_at, Date.now()))) return ok();
+    const wait = await takeRateLimit(supabase, onlyIfStale ? LIMITS.cryptoAuto : LIMITS.cryptoManual);
+    if (wait) return onlyIfStale ? ok() : fail(retryMessage(wait));
 
     let result;
     try {

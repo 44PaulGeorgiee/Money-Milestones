@@ -222,6 +222,9 @@ export function ResetDataForm() {
       <Field label='Type "RESET" to confirm' htmlFor="reset-confirm">
         <Input id="reset-confirm" name="confirm" autoComplete="off" required />
       </Field>
+      <Field label="Your password (leave empty if you just signed in with an email link)" htmlFor="reset-password">
+        <Input id="reset-password" name="password" type="password" autoComplete="current-password" />
+      </Field>
       <div className="flex justify-end">
         <SubmitButton variant="danger">Reset all data</SubmitButton>
       </div>
@@ -238,6 +241,9 @@ export function DeleteAccountForm() {
       </p>
       <Field label='Type "DELETE" to confirm' htmlFor="delete-confirm">
         <Input id="delete-confirm" name="confirm" autoComplete="off" required />
+      </Field>
+      <Field label="Your password (leave empty if you just signed in with an email link)" htmlFor="delete-password">
+        <Input id="delete-password" name="password" type="password" autoComplete="current-password" />
       </Field>
       <div className="flex justify-end">
         <SubmitButton variant="danger">Delete my account</SubmitButton>

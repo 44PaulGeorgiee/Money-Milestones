@@ -448,6 +448,8 @@ export type Database = {
       };
       contribute_to_goal: { Args: { p_goal_id: string; p_amount: number }; Returns: undefined };
       ensure_my_profile: { Args: Record<string, never>; Returns: undefined };
+      /** 0 = allowed; otherwise seconds until the caller's window for `p_bucket` resets. */
+      take_rate_limit: { Args: { p_bucket: string; p_max: number; p_window_seconds: number }; Returns: number };
       local_today: { Args: Record<string, never>; Returns: string };
     };
     Enums: Record<string, never>;

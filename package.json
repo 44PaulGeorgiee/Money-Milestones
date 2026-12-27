@@ -10,7 +10,12 @@
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/*.test.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:db && npm run build",
-    "test:db": "node --test supabase/tests/db.test.mjs"
+    "test:db": "node --test supabase/tests/db.test.mjs",
+    "db:login": "supabase login",
+    "db:link": "supabase link --project-ref aervmhtqqrrfusbtwhgq",
+    "db:status": "supabase migration list --remote",
+    "db:push": "supabase db push --remote",
+    "db:push:dry": "supabase db push --remote --dry-run"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -31,6 +36,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "supabase": "^3.8.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },

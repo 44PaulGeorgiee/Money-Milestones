@@ -41,8 +41,8 @@ database tests and a production build.
 ## Supabase setup
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. **SQL Editor:** run each file in `supabase/migrations/` **in filename order**. Alternatively, with the
-   Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
+2. **Migrations:** with the bundled CLI, `npm run db:login`, `npm run db:link`, then `npm run db:push`
+   (see `docs/production-checklist.md` if some were already pasted into the SQL Editor by hand).
 3. **Auth → Providers:** enable **Email**. Confirm-email can stay on.
 4. **Auth → URL Configuration:** set **Site URL** to your app URL. Add `http://localhost:3000/auth/callback`
    and `https://<your-app>.vercel.app/auth/callback` to **Redirect URLs**.
@@ -60,7 +60,7 @@ database tests and a production build.
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`; legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works)
    - `SUPABASE_SECRET_KEY` (server-only; legacy `SUPABASE_SERVICE_ROLE_KEY` also works)
-   - `NEXT_PUBLIC_SITE_URL`
+   - `NEXT_PUBLIC_SITE_URL` (optional: only for a custom domain, Production only; otherwise Vercel's URLs are used)
    - `FX_API_KEY` (optional)
    - `COINGECKO_API_KEY` (optional, server-only: live crypto prices)
 3. Deploy, then add the production `/auth/callback` URL to Supabase's Redirect URLs.
@@ -79,6 +79,9 @@ supabase/tests/       database tests (PGlite)
 `CLAUDE.md` documents the schema, RLS rules and conventions in detail.
 
 ## Security notes
+
+Production settings (Supabase Auth, SMTP, Vercel variables, header rollout) are in
+[`docs/production-checklist.md`](docs/production-checklist.md).
 
 - Row Level Security on every table. Composite `(id, user_id)` foreign keys stop cross-user references, and
   `anon` has no table grants.

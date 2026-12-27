@@ -16,6 +16,7 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
 | `npm run test:db` | Applies all migrations + seed to in-process Postgres (PGlite) and tests RLS, views, RPCs |
 | `npm run build` | Production build (works without env vars; pages then show a setup notice) |
 | `npm run check` | All of the above, in CI order |
+| `npm run db:login` / `db:link` / `db:status` / `db:push:dry` / `db:push` | Supabase CLI against the linked project (`--remote`); setup in `docs/production-checklist.md` |
 
 ## Next.js 16 rules that matter here
 
@@ -133,7 +134,10 @@ they're right even on a database that hasn't run the migration.
 Wallets totals. Everything is still stored and calculated in PHP; only display converts.
 
 **RPCs** (`security invoker`): `mark_recurring_paid`, `postpone_recurring`, `log_debt_repayment`,
-`contribute_to_goal`, `ensure_my_profile`. `bootstrap_user` is `security definer` and **not** callable by clients;
+`contribute_to_goal`, `ensure_my_profile`. `take_rate_limit(bucket, max, window_seconds)` is `security definer`
+on purpose: it only counts against `auth.uid()`, and the `rate_limits` table has no client grants, so users can't
+reset their own counters. Use it via `takeRateLimit(supabase, LIMITS.x)` (`lib/rate-limit.ts`; fails open before
+the migration). `bootstrap_user` is `security definer` and **not** callable by clients;
 the `on_auth_user_created` trigger runs it on signup.
 
 **Balance sign convention** (keep `txSign()` in `lib/constants.ts` in sync with the view): Income, Repayment,
@@ -155,6 +159,14 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
   `contribute_to_goal`; the transfer is deleted if that fails. No wallet chosen = only the saved amount changes.
 - Unlinked by design: editing or deleting a goal's Transfer doesn't change the goal's saved amount; editing an Investment Buy transaction doesn't
   change holdings; deleting a Mark Paid transaction doesn't roll back the due date.
+
+**Security hardening** (`docs/production-checklist.md`):
+- Headers come from `src/lib/security-headers.ts` (via `next.config.ts`): clickjacking/nosniff/HSTS/etc. enforced,
+  full CSP report-only → `/api/csp-report` logs `[csp]` lines. Flip `ENFORCE_FULL_CSP` once logs are quiet. A new
+  external origin (script, image, API called from the browser) must be added to `fullCsp()`.
+- Reset data / Delete account call `confirmIdentity()` (`lib/reauth.ts`): password re-check with a throwaway
+  non-persisted client, or a sign-in within 10 min (`amr` claim) for email-link accounts.
+- Actions that call external APIs take a per-user rate limit (`LIMITS` in `lib/rate-limit.ts`).
 
 ### RLS rules
 
@@ -181,5 +193,5 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
 - Mobile-first: bottom nav < `lg`, sidebar ≥ `lg`. Theme via `next-themes` (`.dark` class).
 - Secrets: only `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`; legacy
   `NEXT_PUBLIC_SUPABASE_ANON_KEY` still accepted) reach the browser. `SUPABASE_SECRET_KEY` (or legacy
-  `SUPABASE_SERVICE_ROLE_KEY`), `FX_API_KEY` and `COINGECKO_API_KEY` are server-only; all env reads go through `src/lib/env.ts`. Never commit `.env*` (except `.env.example`).
+  `SUPABASE_SERVICE_ROLE_KEY`), `FX_API_KEY` and `COINGECKO_API_KEY` are server-only (`fxApiKey()`, `coingeckoApiKey()`); all env reads go through `src/lib/env.ts`. `siteUrl()` falls back to Vercel's system URLs. Never commit `.env*` (except `.env.example`).
 - Branches: `feat/*`, `fix/*`, `chore/*`; run `npm run check` before opening a PR.
