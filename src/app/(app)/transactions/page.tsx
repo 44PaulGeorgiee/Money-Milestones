@@ -226,7 +226,7 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
 
         {rows.length === 0 ? (
           <EmptyState icon={Inbox} title={hasFilters ? "No matching transactions" : "No transactions yet"}>
-            {hasFilters ? "Try clearing some filters." : 'Try typing "Grab 320 GCash" in Talk to Tarsi to log your first one.'}
+            {hasFilters ? "Try clearing some filters." : 'Try typing "Grab 320 GCash" in Talk to Kaha to log your first one.'}
           </EmptyState>
         ) : (
           <div className="space-y-4">
@@ -241,40 +241,46 @@ async function TransactionsContent({ searchParams }: { searchParams: SearchParam
                     const sub = tx.subcategory_id ? subcategory.get(tx.subcategory_id) : undefined;
                     const sign = tx.tx_type === "Transfer" ? 0 : txSign(tx.tx_type);
                     return (
-                      <li key={tx.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:flex-nowrap">
+                      <li
+                        key={tx.id}
+                        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:items-center sm:py-2.5"
+                      >
                         <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-base">
                           {cat?.icon ?? (tx.tx_type === "Transfer" ? "↔" : tx.tx_type === "Income" ? "💰" : "•")}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-1.5 truncate text-sm font-medium">
+                        <div className="min-w-0">
+                          <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
                             <span className="truncate">{tx.description || cat?.name || tx.tx_type}</span>
                             {tx.receipt_url ? <ReceiptLink path={tx.receipt_url} /> : null}
                           </p>
-                          <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
-                            {tx.tx_type !== "Expense" && tx.tx_type !== "Income" ? <Badge>{tx.tx_type}</Badge> : null}
-                            <span>{tx.account_id ? accountName.get(tx.account_id) : "No account"}</span>
-                            {tx.to_account_id ? (
-                              <>
-                                <ArrowRight aria-label="to" className="size-3" />
-                                <span>{accountName.get(tx.to_account_id)}</span>
-                              </>
-                            ) : null}
-                            {cat ? <span>· {sub ? `${cat.name} › ${sub}` : cat.name}</span> : null}
+                          <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted">
+                            {tx.tx_type !== "Expense" && tx.tx_type !== "Income" ? <Badge className="mr-0.5">{tx.tx_type}</Badge> : null}
+                            <span className="inline-flex max-w-full items-center gap-1">
+                              <span className="truncate">{tx.account_id ? accountName.get(tx.account_id) : "No account"}</span>
+                              {tx.to_account_id ? (
+                                <>
+                                  <ArrowRight aria-label="to" className="size-3 shrink-0" />
+                                  <span className="truncate">{accountName.get(tx.to_account_id)}</span>
+                                </>
+                              ) : null}
+                            </span>
+                            {cat ? <span className="max-w-full truncate">· {sub ? `${cat.name} › ${sub}` : cat.name}</span> : null}
                           </p>
                         </div>
-                        <div className="ml-auto flex items-center gap-2">
+                        <div className="flex flex-col items-end gap-1 text-right">
+                          <p className={`tabular whitespace-nowrap text-sm font-semibold ${sign > 0 ? "text-good" : ""}`}>
+                            {sign > 0 ? "+" : sign < 0 ? "−" : ""}
+                            {formatMoney(tx.amount, tx.currency_code)}
+                          </p>
+                          {tx.currency_code !== "PHP" ? (
+                            <p className="tabular whitespace-nowrap text-[11px] text-muted">{formatPHP(tx.amount_php)}</p>
+                          ) : null}
                           {tx.status !== "Paid" ? (
                             <StatusPill tone={tx.status === "Pending" ? "warning" : "neutral"}>{tx.status}</StatusPill>
                           ) : null}
-                          <div className="text-right">
-                            <p className={`tabular text-sm font-semibold ${sign > 0 ? "text-good" : ""}`}>
-                              {sign > 0 ? "+" : sign < 0 ? "−" : ""}
-                              {formatMoney(tx.amount, tx.currency_code)}
-                            </p>
-                            {tx.currency_code !== "PHP" ? (
-                              <p className="tabular text-[11px] text-muted">{formatPHP(tx.amount_php)}</p>
-                            ) : null}
-                          </div>
+                        </div>
+                        {/* Phones: actions get their own line under the text; wider screens: a fourth column. */}
+                        <div className="col-span-2 col-start-2 -mr-1.5 flex justify-end border-t border-border/60 pt-1 sm:col-span-1 sm:col-start-auto sm:mr-0 sm:border-0 sm:pt-0">
                           <RowActions tx={tx} accountName={tx.account_id ? accountName.get(tx.account_id) : undefined} />
                         </div>
                       </li>

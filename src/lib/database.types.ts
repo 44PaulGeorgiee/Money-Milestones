@@ -20,7 +20,7 @@ export type TxType =
   | "Investment Sell";
 export type TxStatus = "Paid" | "Planned" | "Pending";
 export type RecurringType = "Bill" | "Subscription" | "Installment" | "Income";
-export type Frequency = "Weekly" | "Biweekly" | "Monthly" | "Quarterly" | "Yearly" | "Once";
+export type Frequency = "Weekly" | "Biweekly" | "Monthly" | "Quarterly" | "Yearly" | "Once" | "Days of month";
 export type RecurringStatus = "Upcoming" | "Paid" | "Postponed";
 export type GoalStatus = "Active" | "Archived" | "Completed";
 export type DebtDirection = "Debt Owed" | "Receivable";
@@ -138,7 +138,24 @@ export type RecurringItem = {
   installments_remaining: number | null;
   status: RecurringStatus;
   notes: string | null;
+  /** 'Days of month' schedules: days 1–31 (past the month's end = its last day). */
+  days_of_month: number[] | null;
+  /** Due on the working day before when a date lands on a weekend or PH holiday. */
+  pay_early: boolean;
+  /** Stops after this date (null = no end). */
+  end_date: string | null;
+  /** Unadjusted schedule date behind next_due_date (null on rows saved before the migration). */
+  nominal_due_date: string | null;
 } & Timestamps;
+
+/** Archive: frozen year-end figures (see lib/year-review.ts `SnapshotData`). */
+export type YearSnapshot = {
+  id: string;
+  user_id: string;
+  year: number;
+  data: Record<string, unknown>;
+  saved_at: string;
+};
 
 export type SavingsGoal = {
   id: string;
@@ -387,8 +404,13 @@ export type Database = {
           | "installments_remaining"
           | "status"
           | "notes"
+          | "days_of_month"
+          | "pay_early"
+          | "end_date"
+          | "nominal_due_date"
         >
       >;
+      year_snapshots: TableDef<YearSnapshot, Insertable<YearSnapshot, "id" | "user_id" | "saved_at">>;
       savings_goals: TableDef<
         SavingsGoal,
         Insertable<

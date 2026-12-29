@@ -21,7 +21,7 @@ import { Button, cx } from "./ui";
 
 type FormAction = (prev: ActionResult | null, fd: FormData) => Promise<ActionResult>;
 
-const OFFLINE_MESSAGE = "Couldn't reach Tarsi. Check your connection and try again. Nothing you typed was lost.";
+const OFFLINE_MESSAGE = "Couldn't reach Kaha. Check your connection and try again. Nothing you typed was lost.";
 
 /** Next.js redirect / notFound signals must keep propagating. */
 function isNavigationSignal(e: unknown) {

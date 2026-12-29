@@ -11,6 +11,7 @@ import type { RecurringItem } from "@/lib/database.types";
 import { addDays, daysBetween, formatDate, monthLabel, monthStart, nextMonthStart } from "@/lib/dates";
 import { rateMap, toPhp } from "@/lib/finance";
 import { formatMoney, formatPHP } from "@/lib/format";
+import { frequencyLabel } from "@/lib/constants";
 
 export const metadata: Metadata = { title: "Cashflow" };
 
@@ -84,7 +85,8 @@ async function CashflowContent() {
               {i.status === "Postponed" ? <StatusPill tone="warning" icon={CalendarX2}>Postponed</StatusPill> : null}
             </p>
             <p className="text-xs text-muted">
-              {i.frequency} · {formatDate(i.next_due_date)}
+              {frequencyLabel(i.frequency, i.days_of_month)} · {formatDate(i.next_due_date)}
+              {i.end_date ? ` · until ${formatDate(i.end_date)}` : ""}
               {i.account_id ? ` · ${accountName.get(i.account_id) ?? ""}` : ""}
             </p>
           </div>

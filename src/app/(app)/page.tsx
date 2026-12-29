@@ -8,6 +8,7 @@ import {
   Target,
   TrendingUp,
 } from "lucide-react";
+import { linkGoalsToWallets } from "@/lib/goal-wallets";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -54,7 +55,7 @@ async function DashboardContent() {
   const [holdingsRes, debtsRes, goalsRes, monthTxRes, budgetsRes, upcomingRes, recentRes] = await Promise.all([
     supabase.from("investment_holdings").select("quantity, current_price_usd, avg_buy_price_usd, cost_basis_php, fx_rate_usd_to_php, quote_currency, market_value_php, gain_loss_php, asset_type, price_updated_at"),
     supabase.from("debts_receivables").select("direction, remaining_balance, currency_code").eq("status", "Open"),
-    supabase.from("savings_goal_progress").select("status, current_saved, target_amount, required_monthly"),
+    supabase.from("savings_goal_progress").select("id, account_id, status, current_saved, target_amount, target_date, months_left, created_at, required_monthly"),
     fetchAll((a, b) =>
       supabase.from("transactions").select("id, tx_type, status, amount_php, category_id").gte("tx_date", month).lt("tx_date", next).order("id").range(a, b),
     ),
@@ -69,7 +70,8 @@ async function DashboardContent() {
   // Keep Total investments / Net worth current: re-price stale crypto and PH stocks in the background.
   const cryptoStale = Boolean(coingeckoKey()) && hasStaleCrypto(holdings);
   const hasPse = holdings.some((h) => h.asset_type === "PH Stock");
-  const goals = goalsRes.data ?? [];
+  // Goals kept in a wallet follow that wallet's live balance.
+  const goals = linkGoalsToWallets(goalsRes.data ?? [], new Map(ref.accounts.map((a) => [a.id, Number(a.balance_php)])));
   if (monthTxRes.error) throw new Error(`Failed to load this month's transactions: ${monthTxRes.error.message}`);
   const monthTx = monthTxRes.data;
   const budgets = (budgetsRes.data ?? []) as BudgetStatusRow[];

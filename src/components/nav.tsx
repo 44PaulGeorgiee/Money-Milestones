@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Archive,
   ArrowLeftRight,
   CalendarClock,
   HandCoins,
@@ -32,8 +33,9 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/budgets", label: "Budgets", icon: PiggyBank },
   { href: "/cashflow", label: "Cashflow", icon: CalendarClock },
   { href: "/goals", label: "Goals", icon: Target },
-  { href: "/debts", label: "Debts & Utang", icon: HandCoins },
+  { href: "/debts", label: "Debts", icon: HandCoins },
   { href: "/investments", label: "Investments", icon: LineChart },
+  { href: "/archive", label: "Archive", icon: Archive },
   { href: "/tools", label: "Tools", icon: Wrench },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

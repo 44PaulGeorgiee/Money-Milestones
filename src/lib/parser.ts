@@ -1,5 +1,5 @@
 /**
- * "Talk to Tarsi" Lite — an offline, rule-based parser that turns short
+ * "Talk to Kaha" Lite — an offline, rule-based parser that turns short
  * phrases into prefilled transaction fields. Runs entirely in the browser: no
  * network calls, no model.
  *

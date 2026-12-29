@@ -311,6 +311,9 @@ export async function resetMyData(_prev: ActionResult | null, fd: FormData): Pro
       const { error } = await supabase.from(table).delete().eq("user_id", userId);
       if (error) return fail(`Could not clear ${table}: ${dbError(error)}`);
     }
+    // Archive snapshots (skipped if the table doesn't exist yet).
+    const snaps = await supabase.from("year_snapshots").delete().eq("user_id", userId);
+    if (snaps.error && snaps.error.code !== "42P01" && snaps.error.code !== "PGRST205") return fail(`Could not clear year_snapshots: ${dbError(snaps.error)}`);
     const { error: accErr } = await supabase.from("accounts").delete().eq("user_id", userId);
     if (accErr) return fail(dbError(accErr));
     const { error: catErr } = await supabase.from("categories").delete().eq("user_id", userId);

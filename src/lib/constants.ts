@@ -100,7 +100,18 @@ export const QUICK_WALLET_PRESETS = [
 ] as const;
 
 export const RECURRING_TYPES: RecurringType[] = ["Bill", "Subscription", "Installment", "Income"];
-export const FREQUENCIES: Frequency[] = ["Weekly", "Biweekly", "Monthly", "Quarterly", "Yearly", "Once"];
+export const FREQUENCIES: Frequency[] = ["Weekly", "Biweekly", "Monthly", "Days of month", "Quarterly", "Yearly", "Once"];
+
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+
+/** "15th & 30th of the month", "Monthly", …; the form's option label for "Days of month" when no days are given. */
+export function frequencyLabel(frequency: Frequency, days?: readonly number[] | null): string {
+  if (frequency !== "Days of month") return frequency;
+  const list = [...new Set(days ?? [])].sort((a, b) => a - b);
+  if (!list.length) return "Specific days of the month";
+  const names = list.map((d) => (d === 31 ? "last day" : ordinal(d)));
+  return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names.at(-1)}` : names[0]} of the month`;
+}
 export const ASSET_TYPES: AssetType[] = ["US Stock", "PH Stock", "Crypto"];
 
 /** Currency an asset type is priced in. PH stocks (PSE) trade in pesos; the rest in USD. */

@@ -16,6 +16,7 @@ import { revalueHoldings } from "@/lib/display";
 import { rateMap } from "@/lib/finance";
 import { computeMoneyMilestones, HISTORY_MONTHS } from "@/lib/money-milestones";
 import { fetchAll } from "@/lib/supabase/fetch-all";
+import { linkGoalsToWallets } from "@/lib/goal-wallets";
 import { formatPct, formatPHP } from "@/lib/format";
 import { firstParam, type PagePropsWithSearch, type SearchParams } from "@/lib/page-props";
 
@@ -40,12 +41,14 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
   const showArchived = firstParam((await searchParams).show) === "archived";
   const { supabase } = await requireUser();
   const [ref, today] = await Promise.all([getRefData(), getToday()]);
-  const goals = unwrap(
+  const stored = unwrap(
     await supabase.from("savings_goal_progress").select("*").order("status").order("target_date", { nullsFirst: false }),
     "goals",
   ) as SavingsGoalProgress[];
+  // Goals kept in a wallet follow that wallet's live balance (logged once, in the wallet).
+  const goals = linkGoalsToWallets(stored, new Map(ref.accounts.map((a) => [a.id, Number(a.balance_php)])));
 
-  const accounts = ref.accounts.filter((a) => !a.is_archived).map((a) => ({ id: a.id, name: a.name }));
+  const accounts = ref.accounts.filter((a) => !a.is_archived).map((a) => ({ id: a.id, name: a.name, balance_php: Number(a.balance_php) }));
   const walletName = new Map(ref.accounts.map((a) => [a.id, a.name]));
   const wallets = ref.accounts
     .filter((a) => !a.is_archived && a.account_type !== "Investment")
@@ -109,7 +112,7 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
 
       {visible.length === 0 ? (
         <EmptyState icon={Target} title={showArchived ? "No archived goals" : "No goals yet"}>
-          {showArchived ? null : "Create a goal like an emergency fund or a trip, and Tarsi will work out the monthly set-aside."}
+          {showArchived ? null : "Create a goal like an emergency fund or a trip, and Kaha will work out the monthly set-aside."}
         </EmptyState>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -162,14 +165,17 @@ async function GoalsContent({ searchParams }: { searchParams: SearchParams }) {
                 </div>
                 <div className="col-span-2">
                   <dt className="text-muted">Kept in</dt>
-                  <dd>{g.account_id ? walletName.get(g.account_id) ?? "Archived wallet" : "No wallet yet (set on first Add money)"}</dd>
+                  <dd>
+                    {g.account_id ? walletName.get(g.account_id) ?? "Archived wallet" : "No wallet yet (set on first Add money)"}
+                    {g.linked ? <span className="text-muted"> · saved amount follows this wallet&apos;s balance</span> : null}
+                  </dd>
                 </div>
               </dl>
               <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-border pt-2">
                 {g.status !== "Archived" ? (
                   <Dialog title={`Contribute to ${g.name}`} trigger={<><PiggyBank aria-hidden className="size-3.5" /> Add money</>} triggerSize="sm">
                     <ContributeForm
-                      goal={{ id: g.id, name: g.name, account_id: g.account_id, current_saved: Number(g.current_saved) }}
+                      goal={{ id: g.id, name: g.name, account_id: g.account_id, current_saved: Number(g.current_saved), linked: g.linked }}
                       wallets={wallets}
                       suggested={g.required_monthly}
                     />

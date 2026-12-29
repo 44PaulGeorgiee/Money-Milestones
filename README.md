@@ -1,4 +1,6 @@
-# Tarsi Budget Tracker
+# Kaha
+
+*Kaha* is Cebuano for "box": a peso-first money box. (Formerly Tarsi Budget Tracker.)
 
 A responsive, peso-first (₱ PHP) personal finance and budget tracker with multi-currency FX support, modelled on
 the 9-tab Tarsi Budget Tracker Replica workbook: Config/Currencies, Wallets, Categories, Transactions, Budgets,

@@ -216,7 +216,7 @@ export function ResetDataForm() {
   return (
     <ActionForm action={resetMyData}>
       <p className="text-sm">
-        Deletes all transactions, wallets, budgets, cashflow items, goals, debts, investments, categories and receipts.
+        Deletes all transactions, wallets, budgets, cashflow items, goals, debts, investments, categories, Archive snapshots and receipts.
         Your login stays, and default categories and a Cash wallet are re-created.
       </p>
       <Field label='Type "RESET" to confirm' htmlFor="reset-confirm">

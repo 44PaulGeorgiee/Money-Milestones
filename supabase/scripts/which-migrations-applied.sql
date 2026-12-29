@@ -13,6 +13,8 @@ from (values
   ('20261221000100', 'psei_quotes',            exists (select 1 from pg_policies where policyname = 'market_quotes_psei_read_signed_in')),
   ('20261223000100', 'unified_php_valuation',  exists (select 1 from pg_trigger where tgname = 'trg_config_currencies_stamp_rate')),
   ('20261224000100', 'budget_groups',          exists (select 1 from pg_trigger where tgname = 'budgets_follow_category_group')),
-  ('20261227000100', 'rate_limits',            to_regclass('public.rate_limits') is not null)
+  ('20261227000100', 'rate_limits',            to_regclass('public.rate_limits') is not null),
+  ('20261229000200', 'year_snapshots',         to_regclass('public.year_snapshots') is not null),
+  ('20261229000100', 'recurring_schedule',     exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'recurring_items' and column_name = 'days_of_month'))
 ) as m(version, name, applied)
 order by version;

@@ -295,7 +295,7 @@ export function TransactionForm({
       {showParser ? (
         <div className="mb-4 rounded-2xl bg-brand-soft p-3">
           <label htmlFor={id("phrase")} className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-brand">
-            <Sparkles aria-hidden className="size-3.5" /> Talk to Tarsi
+            <Sparkles aria-hidden className="size-3.5" /> Talk to Kaha
             <span className="font-normal text-muted">· works offline</span>
           </label>
           <div className="flex gap-2">

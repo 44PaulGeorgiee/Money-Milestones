@@ -9,9 +9,9 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Tarsi Budget Tracker", template: "%s · Tarsi" },
+  title: { default: "Kaha · Budget Tracker", template: "%s · Kaha" },
   description: "Personal finance and budget tracker in Philippine Pesos with multi-currency support.",
-  applicationName: "Tarsi",
+  applicationName: "Kaha",
 };
 
 export const viewport: Viewport = {

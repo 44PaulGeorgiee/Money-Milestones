@@ -73,7 +73,7 @@ export function TransactionsWorkspace({ data }: { data: TxRef }) {
   );
 }
 
-/** Short phrase that the Talk-to-Tarsi parser can read back ("Grab 320 GCash"). */
+/** Short phrase that the Talk-to-Kaha parser can read back ("Grab 320 GCash"). */
 function toPhrase(tx: RowTx, accountName: string | undefined) {
   const amount = tx.currency_code === "PHP" ? String(tx.amount) : `${tx.currency_code} ${tx.amount}`;
   return [tx.tx_type === "Expense" ? "" : tx.tx_type.toLowerCase(), tx.description ?? "", amount, accountName ?? ""]
@@ -112,7 +112,7 @@ export function RowActions({ tx, accountName }: { tx: RowTx; accountName?: strin
         variant="ghost"
         size="sm"
         aria-label="Copy as text"
-        title="Copy as text (paste into Talk to Tarsi)"
+        title="Copy as text (paste into Talk to Kaha)"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(toPhrase(tx, accountName));

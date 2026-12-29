@@ -1,4 +1,8 @@
-# CLAUDE.md — Tarsi Budget Tracker
+# CLAUDE.md — Kaha (formerly Tarsi Budget Tracker)
+
+App name shown to users: **Kaha** (Cebuano for "box"). Logo: `public/kaha-logo.png`; favicon/app icons are
+`src/app/favicon.ico`, `icon.png`, `apple-icon.png`. Internal ids keep the old name on purpose (cookie
+`tarsi_display_currency`, storage keys, package name) so existing preferences survive.
 
 Peso-first (₱ PHP) personal finance tracker modelled on the 9-tab "Tarsi Budget Tracker Replica" workbook.
 Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS, Storage), deployed on Vercel.
@@ -52,6 +56,7 @@ Next.js 16 App Router + TypeScript + Tailwind v4, Supabase (Postgres, Auth, RLS,
 | `/goals` | `src/app/(app)/goals/page.tsx` | Savings: MONEY milestones (Margin, Optionality, Net assets, Equity rich, Your terms; math in `lib/money-milestones.ts`, cards in `components/goals/money-milestones.tsx`), then savings goals, monthly set-aside, contribute, archive (`?show=archived`) |
 | `/debts` | `src/app/(app)/debts/page.tsx` | Debts owed + receivables (utang), partial repayments |
 | `/investments` | `src/app/(app)/investments/page.tsx` | US stocks, PH stocks (PSE) & crypto, PHP valuation, allocation % |
+| `/archive` | `src/app/(app)/archive/page.tsx` | Year in review (`?year=`): earned/spent/kept, verdicts, top categories and spots, month by month, vs last year; math in `lib/year-review.ts` (pure, tested), loaders in `lib/archive-data.ts`. "Save snapshot" (`actions/archive.ts`) freezes net worth/investments/goals into `year_snapshots` |
 | `/tools` | `src/app/(app)/tools/page.tsx` | Tools hub; list lives in `src/lib/tools.ts` |
 | `/tools/income-splitter` | `src/app/(app)/tools/income-splitter/page.tsx` | Split an income by % into needs/wants/savings (client-only, nothing saved; math in `lib/income-split.ts`) |
 | `/settings` | `src/app/(app)/settings/page.tsx` | Profile/timezone, FX rates, categories, backups, reset/delete account |
@@ -109,10 +114,11 @@ valuations are **generated columns**.
 | `categories`, `subcategories` | Parent/child, `kind` expense/income; expense categories have `budget_group` Needs/Wants/Savings (default by name, trigger) |
 | `transactions` | 8 `tx_type`s, `status` Paid/Planned/Pending, `fx_rate_used`, generated `amount_php`, `receipt_url` (Storage path), optional links `recurring_item_id`, `debt_id`, `investment_id` |
 | `budgets` | Monthly (first-of-month `month`) limit per `budget_group`; `category_id` null = whole group, else one category (its group follows the category), optional subcategory; unique per scope. Totals: `groupTotals()` in `lib/budget-groups.ts` (no double counting) |
-| `recurring_items` | Bill/Subscription/Installment/Income, `frequency`, `next_due_date`, `installments_total/remaining`, status Upcoming/Paid/Postponed |
+| `recurring_items` | Bill/Subscription/Installment/Income, `frequency` (incl. `Days of month` + `days_of_month`, e.g. 15th & 30th), `pay_early` (weekend/PH holiday → working day before), `end_date`, `nominal_due_date` (unadjusted date the next one is computed from), `next_due_date`, `installments_total/remaining`, status Upcoming/Paid/Postponed. Schedule math: `lib/schedule.ts` ⇄ SQL `next_schedule_date` / `working_day_on_or_before` / `is_ph_holiday` (migration `20261229000100`; keep in sync, both tested) |
 | `savings_goals` | target, saved, target date, status Active/Archived/Completed (auto-complete trigger) |
 | `debts_receivables` | `direction` Debt Owed/Receivable; generated `remaining_balance` and `status` Open/Settled |
 | `investments` | ticker, `asset_type` US Stock/Crypto/PH Stock, prices in USD (PHP for PH Stock, rate 1), `fx_rate_usd_to_php` = **cost rate (when bought)**; the table's generated PHP columns use it, but read values from the `investment_holdings` view |
+| `year_snapshots` | Archive: one row per user per year (`unique (user_id, year)`), `data` jsonb = `SnapshotData` (read with `parseSnapshot`), `saved_at`; upsert to re-save |
 | `market_quotes_PSEI` | Shared PSE closes (no `user_id`): `symbol`, `quote_date`, `close_value`, `currency`; select-only for `authenticated` |
 
 **Views** (all `security_invoker`, so RLS applies): `account_balances` (balance in account currency + PHP,
@@ -154,9 +160,11 @@ Investment Sell add to `account_id`; everything else subtracts. Transfer and Deb
 - `ActionForm` ignores a second submit while one is in flight (no duplicate transactions on double-click).
 - Supabase returns at most 1000 rows per request: totals and exports use `fetchAll()`
   (`lib/supabase/fetch-all.ts`, paged `.range()` with a unique `order`). Never rely on `.limit(n > 1000)`.
-- Goal contributions move wallet money: `contributeToGoal` records a Paid Transfer between the chosen wallet and the
-  goal's "Kept in" wallet (set on first contribution, or a new wallet named after the goal), then calls
-  `contribute_to_goal`; the transfer is deleted if that fails. No wallet chosen = only the saved amount changes.
+- **Goals kept in a wallet follow its balance** (`lib/goal-wallets.ts`, pure + tested): `linkGoalsToWallets()` sets
+  `current_saved` = the wallet's live `balance_php` and recomputes remaining/progress/monthly/status, on /goals and the
+  dashboard. Goals sharing a wallet split it (by target date, no double counting). Add money / Withdraw on a linked
+  goal = a Paid Transfer from/to another wallet (no `contribute_to_goal`); `walletGoals(…, write)` in
+  `actions/goals.ts` then syncs the stored `current_saved`. Goals with no wallet keep a hand-kept amount via the RPC.
 - Unlinked by design: editing or deleting a goal's Transfer doesn't change the goal's saved amount; editing an Investment Buy transaction doesn't
   change holdings; deleting a Mark Paid transaction doesn't roll back the due date.
 

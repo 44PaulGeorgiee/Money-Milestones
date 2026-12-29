@@ -12,14 +12,14 @@ import { daysBetween, formatDate } from "@/lib/dates";
 import { rateMap, toPhp } from "@/lib/finance";
 import { formatMoney, formatPHP } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Debts & Utang" };
+export const metadata: Metadata = { title: "Debts" };
 
 export default function DebtsPage() {
   return (
     <Suspense
       fallback={
         <>
-          <PageHeader title="Debts & Utang" />
+          <PageHeader title="Debts" />
           <PageSkeleton cards={2} />
         </>
       }
@@ -167,7 +167,7 @@ async function DebtsContent() {
 
   return (
     <>
-      <PageHeader title="Debts & Utang" description="Loans you owe and money owed to you, with partial repayments." />
+      <PageHeader title="Debts" description="Loans you owe and money owed to you, with partial repayments." />
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card>
           <p className="text-xs text-muted">I owe</p>

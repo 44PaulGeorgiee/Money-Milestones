@@ -398,3 +398,62 @@ test("rate limits: counted per user and bucket, blocked after the max, counters 
   await assert.rejects(as(null, "select public.take_rate_limit('t', 3, 600)"), /permission denied/);
   await assert.rejects(as(U1, "select public.take_rate_limit('t', 0, 600)"), /Invalid rate limit/);
 });
+
+test("recurring schedules: 15th & 30th salary, paid early on weekends/holidays, stops at the end date", async () => {
+  // SQL calendar helpers agree with src/lib/schedule.ts (same cases as schedule.test.ts).
+  const h = await one(U2, `select
+    public.easter_sunday(2027) as easter,
+    public.is_ph_holiday('2027-08-30') as heroes, public.is_ph_holiday('2027-08-23') as not_heroes,
+    public.working_day_on_or_before('2027-01-30') as sat, public.working_day_on_or_before('2027-03-28') as holy_week,
+    public.working_day_on_or_before('2027-12-30') as rizal,
+    public.next_schedule_date('2027-02-15', 'Days of month', '{15,30}') as feb_end,
+    public.next_schedule_date('2027-12-30', 'Days of month', '{30,15}') as new_year,
+    public.next_schedule_date('2027-01-31', 'Monthly', null) as monthly`);
+  const iso = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+  assert.equal(iso(h.easter), "2027-03-28");
+  assert.equal(h.heroes, true);
+  assert.equal(h.not_heroes, false);
+  assert.equal(iso(h.sat), "2027-01-29");
+  assert.equal(iso(h.holy_week), "2027-03-24");
+  assert.equal(iso(h.rizal), "2027-12-29");
+  assert.equal(iso(h.feb_end), "2027-02-28");
+  assert.equal(iso(h.new_year), "2028-01-15");
+  assert.equal(iso(h.monthly), "2027-02-28");
+
+  const acct = (await one(U2, "select id from accounts limit 1")).id;
+  const item = await one(
+    U2,
+    `insert into recurring_items (name, item_type, amount, account_id, frequency, days_of_month, pay_early, end_date, nominal_due_date, next_due_date)
+     values ('Salary', 'Income', 11500, $1, 'Days of month', '{15,30}', true, '2027-02-20', '2027-01-15', '2027-01-15') returning id`,
+    [acct],
+  );
+  const step = async () => {
+    await as(U2, "select public.mark_recurring_paid($1, null, null, false)", [item.id]);
+    const r = await one(U2, "select status, next_due_date, nominal_due_date from recurring_items where id = $1", [item.id]);
+    return [r.status, iso(r.next_due_date), iso(r.nominal_due_date)];
+  };
+  assert.deepEqual(await step(), ["Upcoming", "2027-01-29", "2027-01-30"], "Sat Jan 30 is paid Fri Jan 29");
+  assert.deepEqual(await step(), ["Upcoming", "2027-02-15", "2027-02-15"], "the early payday doesn't shift the next one");
+  assert.deepEqual(await step(), ["Paid", "2027-02-15", "2027-02-15"], "Feb 28 is after the end date: finished");
+
+  await assert.rejects(
+    as(U2, "insert into recurring_items (name, item_type, amount, frequency, next_due_date) values ('x', 'Bill', 1, 'Days of month', '2027-01-01')"),
+    /recurring_days_of_month_valid/,
+  );
+  await as(U2, "delete from recurring_items where id = $1", [item.id]);
+});
+
+test("year snapshots: one per user and year, private to the owner", async () => {
+  await as(U2, `insert into year_snapshots (year, data) values (2026, '{"netWorth": 1000}')`);
+  await assert.rejects(as(U2, `insert into year_snapshots (year, data) values (2026, '{}')`), /year_snapshots_user_id_year_key/);
+  await as(U2, `insert into year_snapshots (year, data) values (2026, '{"netWorth": 2000}')
+                on conflict (user_id, year) do update set data = excluded.data, saved_at = now()`);
+  assert.equal((await one(U2, "select data->>'netWorth' as nw from year_snapshots where year = 2026")).nw, "2000");
+  const other = "55555555-5555-5555-5555-555555555555";
+  await db.exec(`insert into auth.users (id, email) values ('${other}', 'snap@example.com')`);
+  assert.equal((await one(other, "select count(*)::int as n from year_snapshots")).n, 0, "RLS hides other users' snapshots");
+  await assert.rejects(as(other, `insert into year_snapshots (user_id, year, data) values ('${U2}', 2025, '{}')`), /row-level security/);
+  await assert.rejects(as(U2, `insert into year_snapshots (year, data) values (1999, '{}')`), /year_snapshots_year_check/);
+  await assert.rejects(as(null, "select * from year_snapshots"), /permission denied/);
+  await as(U2, "delete from year_snapshots");
+});

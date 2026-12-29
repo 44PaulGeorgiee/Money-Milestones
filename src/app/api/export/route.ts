@@ -63,14 +63,14 @@ export async function GET(request: NextRequest) {
     }
     const profile = await supabase.from("profiles").select("*").maybeSingle();
     const backup = {
-      app: "tarsi-budget-tracker",
+      app: "kaha",
       version: 1,
       exported_at: new Date().toISOString(),
       profile: profile.data,
       ...Object.fromEntries(entries.map(([t, data]) => [t, data])),
     };
     return new NextResponse(JSON.stringify(backup, null, 2), {
-      headers: headers(`tarsi-backup-${stamp}.json`, "application/json; charset=utf-8"),
+      headers: headers(`kaha-backup-${stamp}.json`, "application/json; charset=utf-8"),
     });
   }
 
@@ -127,8 +127,8 @@ export async function GET(request: NextRequest) {
 
   if (format === "json") {
     return new NextResponse(JSON.stringify(rows, null, 2), {
-      headers: headers(`tarsi-${table}-${stamp}.json`, "application/json; charset=utf-8"),
+      headers: headers(`kaha-${table}-${stamp}.json`, "application/json; charset=utf-8"),
     });
   }
-  return new NextResponse(toCSV(rows), { headers: headers(`tarsi-${table}-${stamp}.csv`, "text/csv; charset=utf-8") });
+  return new NextResponse(toCSV(rows), { headers: headers(`kaha-${table}-${stamp}.csv`, "text/csv; charset=utf-8") });
 }

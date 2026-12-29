@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Button, Field, Input, Select, Textarea } from "@/components/ui";
+import { Button, cx, Field, Input, Select, Textarea } from "@/components/ui";
 import { markRecurringPaid, postponeRecurring, saveRecurring } from "@/lib/actions/recurring";
-import { FREQUENCIES, RECURRING_TYPES } from "@/lib/constants";
+import { FREQUENCIES, frequencyLabel, RECURRING_TYPES } from "@/lib/constants";
 import type { Frequency, RecurringType } from "@/lib/database.types";
-import { addDays } from "@/lib/dates";
+import { addDays, formatDate } from "@/lib/dates";
+import { DAYS_OF_MONTH, firstDayOnOrAfter, isPhHoliday, isWeekend, normalizeDays, nthOccurrence, upcomingDates } from "@/lib/schedule";
 import { formatMoney } from "@/lib/format";
 
 type Acct = { id: string; name: string };
@@ -27,6 +28,10 @@ export type RecurringInitial = {
   installments_total: number | null;
   installments_remaining: number | null;
   notes: string | null;
+  days_of_month?: number[] | null;
+  pay_early?: boolean;
+  end_date?: string | null;
+  nominal_due_date?: string | null;
 };
 
 export function RecurringForm({
@@ -50,6 +55,29 @@ export function RecurringForm({
   const cats = categories.filter((c) => c.kind === kind);
   const subs = subcategories.filter((s) => s.category_id === categoryId);
   const p = initial?.id ?? "new";
+  const [frequency, setFrequency] = useState<Frequency>(initial?.frequency ?? "Monthly");
+  const [days, setDays] = useState<number[]>(normalizeDays(initial?.days_of_month ?? [15, 30]));
+  const [start, setStart] = useState(initial?.nominal_due_date ?? initial?.next_due_date ?? today);
+  const [payEarly, setPayEarly] = useState(initial?.pay_early ?? false);
+  const [ends, setEnds] = useState<"never" | "date" | "count">(initial?.end_date ? "date" : "never");
+  const [endDate, setEndDate] = useState(initial?.end_date ?? "");
+  const [endCount, setEndCount] = useState("12");
+  const specific = frequency === DAYS_OF_MONTH;
+  const canEnd = frequency !== "Once" && type !== "Installment";
+
+  // Preview of the next due dates, with the same rules the server and database use.
+  const first = specific ? (days.length ? firstDayOnOrAfter(start || today, days) : null) : start || null;
+  const count = Number(endCount);
+  const until =
+    !canEnd || ends === "never"
+      ? null
+      : ends === "date"
+        ? endDate || null
+        : first && Number.isInteger(count) && count >= 1
+          ? nthOccurrence(first, frequency, days, count)
+          : null;
+  const preview = first ? upcomingDates(first, { frequency, days, payEarly, endDate: until }, 5) : [];
+  const nominals = first ? upcomingDates(first, { frequency, days, payEarly: false, endDate: until }, 5) : [];
 
   return (
     <ActionForm action={saveRecurring}>
@@ -74,9 +102,11 @@ export function RecurringForm({
           </Select>
         </Field>
         <Field label="Frequency" htmlFor={`${p}-freq`}>
-          <Select id={`${p}-freq`} name="frequency" defaultValue={initial?.frequency ?? "Monthly"}>
+          <Select id={`${p}-freq`} name="frequency" value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>
             {FREQUENCIES.map((f) => (
-              <option key={f}>{f}</option>
+              <option key={f} value={f}>
+                {frequencyLabel(f)}
+              </option>
             ))}
           </Select>
         </Field>
@@ -90,8 +120,53 @@ export function RecurringForm({
             ))}
           </Select>
         </Field>
-        <Field label="Next due date" htmlFor={`${p}-due`}>
-          <Input id={`${p}-due`} name="next_due_date" type="date" defaultValue={initial?.next_due_date ?? today} required />
+        {specific ? (
+          <fieldset className="col-span-2 space-y-2">
+            <legend className="mb-1.5 text-sm font-semibold">Days of the month</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ["15th & 30th", [15, 30]],
+                ["15th & last day", [15, 31]],
+                ["Every 1st", [1]],
+              ].map(([label, preset]) => (
+                <button
+                  key={label as string}
+                  type="button"
+                  onClick={() => setDays(preset as number[])}
+                  className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-surface-2"
+                >
+                  {label as string}
+                </button>
+              ))}
+            </div>
+            <div role="group" aria-label="Days of the month" className="grid grid-cols-7 gap-1">
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => {
+                const on = days.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setDays((cur) => normalizeDays(on ? cur.filter((x) => x !== d) : [...cur, d]))}
+                    className={cx(
+                      "tabular rounded-xl py-1.5 text-sm",
+                      on ? "bg-tile font-semibold text-tile-fg" : "bg-surface-2 text-muted hover:text-text",
+                    )}
+                  >
+                    {d}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted">
+              {days.length ? frequencyLabel(DAYS_OF_MONTH, days) : "Pick at least one day"}. Days past the month&apos;s end use its last day
+              (the 30th is Feb 28).
+            </p>
+            <input type="hidden" name="days_of_month" value={days.join(",")} />
+          </fieldset>
+        ) : null}
+        <Field label={specific ? "Starting from" : "Next due date"} htmlFor={`${p}-due`}>
+          <Input id={`${p}-due`} name="next_due_date" type="date" value={start} onChange={(e) => setStart(e.target.value)} required />
         </Field>
         <Field label={type === "Income" ? "Deposit to" : "Pay from"} htmlFor={`${p}-acct`}>
           <Select id={`${p}-acct`} name="account_id" defaultValue={initial?.account_id ?? ""}>
@@ -135,6 +210,60 @@ export function RecurringForm({
           </Select>
         </Field>
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          name="pay_early"
+          checked={payEarly}
+          onChange={(e) => setPayEarly(e.target.checked)}
+          className="mt-0.5 size-4 accent-[var(--brand)]"
+        />
+        <span>
+          On a weekend or holiday, it&apos;s due the working day before
+          <span className="block text-xs text-muted">
+            PH regular holidays, Holy Week and common special days. Holidays proclaimed each year (e.g. Eid) aren&apos;t included; use
+            Postpone for those.
+          </span>
+        </span>
+      </label>
+      {canEnd ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Runs until" htmlFor={`${p}-ends`}>
+            <Select id={`${p}-ends`} name="ends" value={ends} onChange={(e) => setEnds(e.target.value as typeof ends)}>
+              <option value="never">No end date</option>
+              <option value="date">A specific date</option>
+              <option value="count">A number of payments</option>
+            </Select>
+          </Field>
+          {ends === "date" ? (
+            <Field label="Last date" htmlFor={`${p}-end`}>
+              <Input id={`${p}-end`} name="end_date" type="date" value={endDate} min={first ?? undefined} onChange={(e) => setEndDate(e.target.value)} required />
+            </Field>
+          ) : ends === "count" ? (
+            <Field label="Payments" htmlFor={`${p}-count`} hint={until ? `Last one ${formatDate(until)}` : undefined}>
+              <Input id={`${p}-count`} name="end_count" type="number" min={1} max={1000} value={endCount} onChange={(e) => setEndCount(e.target.value)} required />
+            </Field>
+          ) : null}
+        </div>
+      ) : null}
+      {preview.length ? (
+        <div className="rounded-2xl bg-brand-soft px-3 py-2 text-sm" aria-live="polite">
+          <p className="mb-1 text-xs font-semibold">Next due dates</p>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1">
+            {preview.map((d, i) => (
+              <li key={`${d}-${i}`} className="tabular">
+                {formatDate(d)}
+                {d !== nominals[i] ? (
+                  <span className="text-xs text-muted">
+                    {" "}
+                    (not {formatDate(nominals[i])}: {isWeekend(nominals[i]) ? "weekend" : isPhHoliday(nominals[i]) ? "holiday" : "moved"})
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <Field label="Notes" htmlFor={`${p}-notes`}>
         <Textarea id={`${p}-notes`} name="notes" defaultValue={initial?.notes ?? ""} maxLength={1000} />
       </Field>
@@ -192,7 +321,7 @@ export function MarkPaidForm({
           </Field>
         </div>
       ) : null}
-      <p className="text-xs text-muted">The next due date rolls forward by its frequency; installments count down by one.</p>
+      <p className="text-xs text-muted">The next due date rolls forward by its schedule (paid early on weekends and holidays if set); installments count down by one.</p>
       <div className="flex justify-end">
         <SubmitButton>Mark paid</SubmitButton>
       </div>

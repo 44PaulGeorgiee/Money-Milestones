@@ -8,7 +8,7 @@ import { evaluateExpression } from "@/lib/calc";
 import { daysBetween } from "@/lib/dates";
 import { formatPHP } from "@/lib/format";
 
-type Acct = { id: string; name: string };
+type Acct = { id: string; name: string; balance_php?: number };
 
 export type GoalInitial = {
   id: string;
@@ -34,9 +34,12 @@ export function GoalForm({ accounts, today, initial }: { accounts: Acct[]; today
   const [target, setTarget] = useState(initial ? String(initial.target_amount) : "");
   const [saved, setSaved] = useState(initial ? String(initial.current_saved) : "");
   const [date, setDate] = useState(initial?.target_date ?? "");
+  const [keptIn, setKeptIn] = useState(initial?.account_id ?? "");
+  const keptWallet = accounts.find((a) => a.id === keptIn) ?? null;
   const p = initial?.id ?? "new";
   const t = evaluateExpression(target);
-  const s = evaluateExpression(saved || "0");
+  // Kept in a wallet: the saved amount is that wallet's balance.
+  const s = keptWallet ? Math.max(keptWallet.balance_php ?? 0, 0) : evaluateExpression(saved || "0");
   const preview = t !== null && s !== null && date ? monthlyNeeded(t, s, date, today) : null;
 
   return (
@@ -49,14 +52,22 @@ export function GoalForm({ accounts, today, initial }: { accounts: Acct[]; today
         <Field label="Target (₱)" htmlFor={`${p}-target`}>
           <Input id={`${p}-target`} name="target_amount" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} required />
         </Field>
-        <Field label="Saved so far (₱)" htmlFor={`${p}-saved`}>
-          <Input id={`${p}-saved`} name="current_saved" inputMode="decimal" value={saved} onChange={(e) => setSaved(e.target.value)} placeholder="0" />
-        </Field>
+        {keptWallet ? (
+          <div className="flex flex-col gap-1 text-sm">
+            <span className="font-semibold">Saved so far</span>
+            <span className="tabular rounded-2xl bg-surface-2 px-3.5 py-2.5">{formatPHP(Math.max(keptWallet.balance_php ?? 0, 0))}</span>
+            <span className="text-xs text-muted">{keptWallet.name}&apos;s balance</span>
+          </div>
+        ) : (
+          <Field label="Saved so far (₱)" htmlFor={`${p}-saved`}>
+            <Input id={`${p}-saved`} name="current_saved" inputMode="decimal" value={saved} onChange={(e) => setSaved(e.target.value)} placeholder="0" />
+          </Field>
+        )}
         <Field label="Target date" htmlFor={`${p}-date`}>
           <Input id={`${p}-date`} name="target_date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label="Kept in (optional)" htmlFor={`${p}-acct`}>
-          <Select id={`${p}-acct`} name="account_id" defaultValue={initial?.account_id ?? ""}>
+          <Select id={`${p}-acct`} name="account_id" value={keptIn} onChange={(e) => setKeptIn(e.target.value)}>
             <option value="">— None —</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
@@ -82,7 +93,8 @@ export function GoalForm({ accounts, today, initial }: { accounts: Acct[]; today
 }
 
 export type GoalWallet = { id: string; name: string; account_type: string; balance_php: number };
-export type ContributeGoal = { id: string; name: string; account_id: string | null; current_saved: number };
+/** `linked`: the goal is kept in a wallet and its saved amount follows that wallet's balance. */
+export type ContributeGoal = { id: string; name: string; account_id: string | null; current_saved: number; linked?: boolean };
 
 const SPENDABLE = ["E-Wallet", "Bank", "Cash"];
 
@@ -120,6 +132,7 @@ export function ContributeForm({
   let hint: string;
   let warn: string | null = null;
   if (!other) hint = "No wallet changes. Only the goal's saved amount changes.";
+  else if (!moves && needsHome) hint = `${goal.name} will follow ${other.name}'s balance (${formatPHP(other.balance_php)}).`;
   else if (!moves) hint = `Already in ${other.name}. Only the goal's saved amount changes.`;
   else if (add) {
     hint = `${formatPHP(amount)} moves from ${other.name} to ${home!.name}.`;
@@ -166,13 +179,17 @@ export function ContributeForm({
       </Field>
       <Field label={add ? "Take the money from" : "Put the money back in"} htmlFor={`${p}-wallet`}>
         <Select id={`${p}-wallet`} name="wallet" value={wallet} onChange={(e) => setWallet(e.target.value)}>
-          {wallets.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name} · {formatPHP(w.balance_php)}
-              {w.id === goal.account_id ? " (this goal's wallet)" : ""}
-            </option>
-          ))}
-          <option value="">{add ? "Not from a wallet (interest, a correction)" : "Don't move money (a correction)"}</option>
+          {/* A goal kept in a wallet already counts that wallet's money: only other wallets make sense here. */}
+          {wallets
+            .filter((w) => w.id !== goal.account_id)
+            .map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name} · {formatPHP(w.balance_php)}
+              </option>
+            ))}
+          {goal.account_id ? null : (
+            <option value="">{add ? "Not from a wallet (interest, a correction)" : "Don't move money (a correction)"}</option>
+          )}
         </Select>
       </Field>
       {needsHome ? (
@@ -191,6 +208,11 @@ export function ContributeForm({
       ) : null}
       <p className="rounded-2xl bg-brand-soft px-3 py-2 text-sm" aria-live="polite">
         {hint}
+        {kept ? (
+          <span className="mt-1 block text-xs text-muted">
+            This goal follows {kept.name}&apos;s balance, so money already there is already counted.
+          </span>
+        ) : null}
         {warn ? <span className="mt-1 block font-semibold text-critical">{warn}</span> : null}
       </p>
       <div className="flex justify-end">

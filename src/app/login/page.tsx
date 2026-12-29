@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import Image from "next/image";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SetupNotice } from "@/components/setup-notice";
@@ -27,11 +27,11 @@ export default function LoginPage(props: PagePropsWithSearch) {
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-8">
-          <Sparkles aria-hidden className="mb-4 size-10 text-tile dark:text-brand" strokeWidth={1.75} />
+          <Image src="/kaha-logo.png" alt="" width={88} height={88} priority className="mb-4 size-22" />
           <h1 className="text-5xl font-extrabold tracking-tight">
-            Tarsi<span className="text-brand">.</span>
+            Kaha<span className="text-brand">.</span>
           </h1>
-          <p className="mt-2 text-sm text-muted">Your peso-first budget tracker</p>
+          <p className="mt-2 text-sm text-muted">Your peso-first money box</p>
         </div>
         <Suspense fallback={<div className="h-72 animate-pulse rounded-3xl bg-surface-2" />}>
           <LoginContent searchParams={props.searchParams} />

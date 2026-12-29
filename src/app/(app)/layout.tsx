@@ -1,4 +1,5 @@
 import { LogOut, Plus } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -16,11 +17,9 @@ import { toTxRef } from "@/lib/tx-ref";
 function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-      <span aria-hidden className="flex size-9 items-center justify-center rounded-2xl bg-tile text-sm font-bold text-tile-fg">
-        ₱
-      </span>
+      <Image src="/kaha-logo.png" alt="" width={36} height={36} priority className="size-9" />
       <span>
-        Tarsi<span className="text-brand">.</span>
+        Kaha<span className="text-brand">.</span>
       </span>
     </Link>
   );

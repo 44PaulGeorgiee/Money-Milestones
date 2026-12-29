@@ -1,6 +1,7 @@
 "use server";
 
 import { FREQUENCIES, RECURRING_TYPES } from "../constants";
+import { DAYS_OF_MONTH, dueDateFor, firstDayOnOrAfter, normalizeDays, nthOccurrence } from "../schedule";
 import { requireUser } from "../data";
 import type { Frequency, RecurringType } from "../database.types";
 import {
@@ -36,6 +37,22 @@ export async function saveRecurring(_prev: ActionResult | null, fd: FormData): P
       throw new FieldError("Remaining installments cannot exceed the total");
     }
     const categoryId = uuid(fd, "category_id");
+    const frequency = oneOf<Frequency>(fd, "frequency", FREQUENCIES, "Monthly");
+
+    // Schedule: specific days, pay-early rule and when it stops (see lib/schedule.ts).
+    const days = frequency === DAYS_OF_MONTH ? normalizeDays(String(fd.get("days_of_month") ?? "").split(",").map(Number)) : null;
+    if (frequency === DAYS_OF_MONTH && !days?.length) throw new FieldError("Pick at least one day of the month");
+    const start = date(fd, "next_due_date", { required: true, label: frequency === DAYS_OF_MONTH ? "Starting from" : "Next due date" })!;
+    const nominal = days ? firstDayOnOrAfter(start, days) : start;
+    const payEarly = bool(fd, "pay_early");
+    const endsHow = frequency === "Once" || isInstallment ? "never" : oneOf(fd, "ends", ["never", "date", "count"] as const, "never");
+    const endDate =
+      endsHow === "date"
+        ? date(fd, "end_date", { required: true, label: "End date" })
+        : endsHow === "count"
+          ? nthOccurrence(nominal, frequency, days, num(fd, "end_count", { required: true, min: 1, max: 1000, integer: true, label: "Number of payments" })!)
+          : null;
+    if (endDate && endDate < nominal) throw new FieldError("The end date is before the first payment");
 
     const row = {
       name: str(fd, "name", { required: true, max: 100, label: "Name" })!,
@@ -45,17 +62,30 @@ export async function saveRecurring(_prev: ActionResult | null, fd: FormData): P
       account_id: uuid(fd, "account_id"),
       category_id: categoryId,
       subcategory_id: categoryId ? uuid(fd, "subcategory_id") : null,
-      frequency: oneOf<Frequency>(fd, "frequency", FREQUENCIES, "Monthly"),
-      next_due_date: date(fd, "next_due_date", { required: true, label: "Next due date" })!,
+      frequency,
+      next_due_date: dueDateFor(nominal, payEarly),
+      nominal_due_date: nominal,
+      days_of_month: days,
+      pay_early: payEarly,
+      end_date: endDate,
       installments_total: total,
       installments_remaining: remaining,
       notes: str(fd, "notes", { max: 1000 }),
       ...(id ? {} : { status: "Upcoming" as const }),
     };
 
-    const result = id
-      ? await supabase.from("recurring_items").update(row).eq("id", id)
-      : await supabase.from("recurring_items").insert(row);
+    const save = (r: Partial<typeof row>) =>
+      id ? supabase.from("recurring_items").update(r).eq("id", id) : supabase.from("recurring_items").insert(r as typeof row);
+    let result = await save(row);
+    // Database without migration 20261229000100: plain schedules still save; the new options need it.
+    if (result.error && /days_of_month|pay_early|end_date|nominal_due_date|frequency_check/.test(result.error.message)) {
+      if (days || payEarly || endDate) {
+        return fail("Specific days, paying early and end dates need the latest database update (migration 20261229000100).");
+      }
+      const { nominal_due_date: _n, days_of_month: _d, pay_early: _p, end_date: _e, ...legacy } = row;
+      void [_n, _d, _p, _e];
+      result = await save(legacy);
+    }
     if (result.error) return fail(dbError(result.error));
     refreshApp();
     return ok(id ? "Item updated" : "Item added");
