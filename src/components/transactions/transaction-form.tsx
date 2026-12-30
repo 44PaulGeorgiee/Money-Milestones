@@ -20,6 +20,8 @@ export type FormAccount = {
   account_type: string;
   currency_code: string;
   is_archived: boolean;
+  /** Live balance in the wallet's own currency (Paid transactions only). */
+  balance?: number;
 };
 export type FormCategory = { id: string; name: string; kind: "expense" | "income"; icon: string | null; is_archived: boolean };
 export type FormSubcategory = { id: string; name: string; category_id: string; is_archived: boolean };

@@ -13,6 +13,7 @@ export function toTxRef(ref: RefData, today: string, userId: string): TxRef {
       account_type: a.account_type,
       currency_code: a.currency_code,
       is_archived: a.is_archived,
+      balance: Number(a.balance) || 0,
     })),
     categories: ref.categories.map((c) => ({
       id: c.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, Plus, Sparkles, Zap } from "lucide-react";
+import { ArrowRight, Check, Plus, Sparkles, TriangleAlert, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { ActionForm, safeAction, SubmitButton } from "@/components/action-form";
@@ -470,11 +470,12 @@ function EntryForm({
       </div>
 
       <Section label={mode === "Income" ? "Into" : mode === "Transfer" ? "From" : "Paid with"}>
-        <ChipRow
+        <WalletChoice
           name="from"
-          options={ranked.map((a) => ({ id: a.id, label: a.currency_code === "PHP" ? a.name : `${a.name} (${a.currency_code})`, icon: <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="sm" /> }))}
+          accounts={ranked}
           value={accountId}
           onChange={(id) => pick({ account_id: id })}
+          change={amount !== null && amount > 0 ? (mode === "Income" ? 1 : -1) * convert(amount, currency, account?.currency_code ?? "PHP", rates) : null}
           extra={
             <button
               type="button"
@@ -489,11 +490,16 @@ function EntryForm({
 
       {mode === "Transfer" ? (
         <Section label="To">
-          <ChipRow
+          <WalletChoice
             name="to"
-            options={ranked.filter((a) => a.id !== accountId).map((a) => ({ id: a.id, label: a.name, icon: <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="sm" /> }))}
+            accounts={ranked.filter((a) => a.id !== accountId)}
             value={toAccountId}
             onChange={(id) => pick({ to_account_id: id })}
+            change={
+              amount !== null && amount > 0 && toAccountId
+                ? convert(amount, currency, ranked.find((a) => a.id === toAccountId)?.currency_code ?? "PHP", rates)
+                : null
+            }
           />
         </Section>
       ) : (
@@ -592,6 +598,7 @@ function BuyForm({
   const feeValue = fees === null ? estimate : evaluateExpression(fees);
   const total = qty !== null && px !== null && feeValue !== null ? buyTotal(qty, px, feeValue) : null;
   const usd = data.currencies.find((c) => c.code === "USD")?.fx_rate_to_php ?? 0;
+  const buyRates = useMemo(() => Object.fromEntries(data.currencies.map((c) => [c.code, c.fx_rate_to_php])), [data.currencies]);
   const tickers = [...new Set(holdings.map((h) => h.ticker.toUpperCase()))].sort();
 
   function onSuccess(result: { ok: true; data?: Record<string, unknown> } | { ok: false }) {
@@ -667,11 +674,12 @@ function BuyForm({
       </Section>
 
       <Section label="Paid from">
-        <ChipRow
+        <WalletChoice
           name="buy-from"
-          options={ranked.map((a) => ({ id: a.id, label: a.currency_code === "PHP" ? a.name : `${a.name} (${a.currency_code})`, icon: <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="sm" /> }))}
+          accounts={ranked}
           value={accountId}
           onChange={setAccountPick}
+          change={total !== null && total > 0 ? -convert(total, quote, account?.currency_code ?? "PHP", buyRates) : null}
           extra={
             <button
               type="button"
@@ -723,6 +731,117 @@ function Section({ label, hint, icon, children }: { label: string; hint?: string
         {hint ? <span className="font-normal">· {hint}</span> : null}
       </p>
       {children}
+    </div>
+  );
+}
+
+/** Converts an amount between currencies through PHP; unknown rates leave it unconverted. */
+function convert(amount: number, from: string, to: string, rates: Record<string, number>): number {
+  if (from === to) return amount;
+  const a = from === "PHP" ? 1 : rates[from];
+  const b = to === "PHP" ? 1 : rates[to];
+  return a && b ? (amount * a) / b : amount;
+}
+
+/** How a wallet's balance reads: cards show what's owed, everything else what's in it. */
+function balanceText(a: TxRef["accounts"][number], value: number): string {
+  if (a.account_type === "Credit Card") return value < 0 ? `${formatMoney(-value, a.currency_code)} owed` : formatMoney(value, a.currency_code);
+  return formatMoney(value, a.currency_code);
+}
+
+/**
+ * Wallet cards with each wallet's live balance. The selected one also shows the
+ * balance after this entry (change = signed amount in the wallet's currency) and
+ * warns when a non-card wallet would go below zero. Extra wallets sit in "More…".
+ */
+function WalletChoice({
+  name,
+  accounts,
+  value,
+  onChange,
+  change,
+  max = 6,
+  extra,
+}: {
+  name: string;
+  accounts: TxRef["accounts"];
+  value: string;
+  onChange: (id: string) => void;
+  change: number | null;
+  max?: number;
+  extra?: ReactNode;
+}) {
+  const visible = accounts.slice(0, max);
+  const rest = accounts.slice(max);
+  const hiddenSelected = rest.find((a) => a.id === value);
+  return (
+    <div className="space-y-2">
+      <div role="radiogroup" aria-label={name} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {(hiddenSelected ? [...visible, hiddenSelected] : visible).map((a) => {
+          const on = a.id === value;
+          const balance = a.balance ?? 0;
+          const after = on && change !== null ? Math.round((balance + change) * 100) / 100 : null;
+          const short = after !== null && after < 0 && a.account_type !== "Credit Card";
+          return (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(a.id)}
+              className={cx(
+                "relative flex min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition",
+                on ? "border-tile bg-tile text-tile-fg shadow-sm" : "border-border bg-surface hover:bg-surface-2",
+              )}
+            >
+              <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="md" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold leading-tight">{a.name}</span>
+                <span className={cx("tabular block truncate text-xs leading-snug", on ? "text-tile-muted" : "text-muted")}>
+                  {balanceText(a, balance)}
+                </span>
+                {after !== null ? (
+                  <span className={cx("tabular block truncate text-[11px] font-medium leading-snug", short ? "text-amber-200" : "text-tile-fg")}>
+                    → {balanceText(a, after)}
+                    <span className="sr-only"> after this entry</span>
+                  </span>
+                ) : null}
+              </span>
+              {on ? <Check aria-hidden className="absolute right-2 top-2 size-3.5" /> : null}
+            </button>
+          );
+        })}
+      </div>
+      {(() => {
+        const sel = accounts.find((a) => a.id === value);
+        const after = sel && change !== null ? (sel.balance ?? 0) + change : null;
+        return sel && after !== null && after < 0 && sel.account_type !== "Credit Card" ? (
+          <p role="status" className="flex items-start gap-1.5 text-xs text-warning">
+            <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+            Heads up: {sel.name} has {formatMoney(sel.balance ?? 0, sel.currency_code)}, so this takes it below zero.
+          </p>
+        ) : null;
+      })()}
+      {rest.length || extra ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {rest.length ? (
+            <Select
+              aria-label={`More ${name} wallets`}
+              value=""
+              onChange={(e) => e.target.value && onChange(e.target.value)}
+              className="w-auto rounded-full py-1.5 text-sm"
+            >
+              <option value="">More wallets…</option>
+              {rest.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} · {balanceText(a, a.balance ?? 0)}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          {extra}
+        </div>
+      ) : null}
     </div>
   );
 }
