@@ -789,25 +789,31 @@ function WalletChoice({
               role="radio"
               aria-checked={on}
               onClick={() => onChange(a.id)}
+              title={a.name}
               className={cx(
-                "relative flex min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition",
+                "flex min-w-0 flex-col gap-2 rounded-2xl border p-3 text-left transition",
                 on ? "border-tile bg-tile text-tile-fg shadow-sm" : "border-border bg-surface hover:bg-surface-2",
               )}
             >
-              <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="md" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold leading-tight">{a.name}</span>
-                <span className={cx("tabular block truncate text-xs leading-snug", on ? "text-tile-muted" : "text-muted")}>
-                  {balanceText(a, balance)}
-                </span>
-                {after !== null ? (
-                  <span className={cx("tabular block truncate text-[11px] font-medium leading-snug", short ? "text-amber-200" : "text-tile-fg")}>
-                    → {balanceText(a, after)}
-                    <span className="sr-only"> after this entry</span>
+              <span className="flex items-start justify-between gap-2">
+                <WalletLogo institution={a.institution} name={a.name} type={a.account_type} size="md" />
+                {on ? (
+                  <span className="grid size-5 place-items-center rounded-full bg-tile-fg text-tile">
+                    <Check aria-hidden className="size-3.5" strokeWidth={3} />
                   </span>
                 ) : null}
               </span>
-              {on ? <Check aria-hidden className="absolute right-2 top-2 size-3.5" /> : null}
+              <span className="min-w-0">
+                <span className="line-clamp-2 break-words text-sm font-semibold leading-tight">{a.name}</span>
+                <span className={cx("tabular mt-0.5 block text-sm leading-snug", on ? "text-tile-muted" : "text-muted")}>
+                  {balanceText(a, balance)}
+                </span>
+                {after !== null ? (
+                  <span className={cx("tabular mt-0.5 block text-xs font-medium leading-snug", short ? "text-amber-200" : "text-tile-fg")}>
+                    After: {balanceText(a, after)}
+                  </span>
+                ) : null}
+              </span>
             </button>
           );
         })}
